@@ -6,7 +6,7 @@ import os
 import pytest
 
 import conftest
-from converter import ConvertError, NeedsOcr, Unsupported, convert
+from converter import ConvertError, NeedsOcr, Unsupported, convert, SUPPORTED
 
 
 def write(tmp_path, name, data):
@@ -490,3 +490,35 @@ def test_罫線のない表_表にしても文字は落ちない(tmp_path):
         assert ch in flat
     for token in ("1,000", "1,100", "1,200", "1,350", "200", "250"):
         assert token in md
+
+
+# ---- 旧 Office 形式（LibreOffice 経由） ----
+
+def test_legacy_without_libreoffice(tmp_path, monkeypatch):
+    import conv_legacy
+    monkeypatch.setattr(conv_legacy, "find_soffice", lambda: None)
+    f = tmp_path / "旧.doc"
+    f.write_bytes(b"dummy")
+    with pytest.raises(ConvertError) as e:
+        convert(str(f))
+    assert "LibreOffice" in str(e.value) and ".docx" in str(e.value)
+
+
+def test_legacy_kinds_are_supported():
+    for ext in (".doc", ".xls", ".ppt"):
+        assert ext in SUPPORTED
+
+
+@pytest.mark.skipif(not __import__("conv_legacy").find_soffice(), reason="LibreOffice Portable が無い")
+def test_legacy_doc_via_libreoffice(tmp_path):
+    import subprocess, conv_legacy
+    from docx import Document
+    d = Document(); d.add_heading("旧形式の見出し", 1); d.add_paragraph("本文です。")
+    src = tmp_path / "s.docx"; d.save(str(src))
+    subprocess.run([conv_legacy.find_soffice(), "--headless", "--norestore",
+                    "-env:UserInstallation=file:///" + str(tmp_path / "p").replace("\\", "/"),
+                    "--convert-to", "doc", "--outdir", str(tmp_path), str(src)],
+                   capture_output=True, timeout=180)
+    r = convert(str(tmp_path / "s.doc"))
+    assert "旧形式の見出し" in r.markdown and "本文です。" in r.markdown
+    assert any("LibreOffice" in w for w in r.warnings)

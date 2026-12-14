@@ -66,11 +66,30 @@ _KINDS = {
     ".md": "text", ".markdown": "text",
 }
 
-SUPPORTED = sorted(_KINDS)
+# 旧 Office 形式。LibreOffice で新形式へ変換してから読む（conv_legacy）
+_LEGACY = (".doc", ".xls", ".ppt")
+
+SUPPORTED = sorted(list(_KINDS) + list(_LEGACY))
 
 
 def kind_of(path):
-    return _KINDS.get(os.path.splitext(path)[1].lower())
+    ext = os.path.splitext(path)[1].lower()
+    return _KINDS.get(ext) or ("legacy" if ext in _LEGACY else None)
+
+
+def _convert_legacy(path, stem, options):
+    import shutil
+    import conv_legacy
+    ext = os.path.splitext(path)[1].lower()
+    modern, work = conv_legacy.to_modern(path, ext)
+    try:
+        result = convert(modern, stem=stem, **options)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    result.warnings.insert(0, "旧形式（%s）のため、LibreOffice で .%s に変換してから読みました。"
+                           "変換で書式が変わっている可能性があります。"
+                           % (ext, conv_legacy.TARGETS[ext]))
+    return result
 
 
 def convert(path, **options):
@@ -83,6 +102,8 @@ def convert(path, **options):
         raise Unsupported("対応していない形式です: %s\n対応: %s" % (ext, " ".join(SUPPORTED)))
     # 出力の名前（画像のフォルダー名にも使う）。同名の出力を避けて別名にするとき、呼び出し側が指定する
     stem = options.pop("stem", None) or os.path.splitext(os.path.basename(path))[0]
+    if kind == "legacy":
+        return _convert_legacy(path, stem, options)
     sink = ImageSink(stem)
     result = Result()
     try:

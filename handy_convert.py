@@ -35,7 +35,7 @@ applog.configure(os.path.join(os.path.dirname(settings.path()), "HandyConvert.lo
 _PREFS_LOCK = threading.Lock()
 
 KIND_LABEL = {"html": "HTML", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint", "pdf": "PDF",
-              "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト"}
+              "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト"}
 
 
 def resource_path(name):
