@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__APP_NAME__ v__APP_VERSION__</title>
+<style>
+:root { --bg: #ffffff; --fg: #1f2328; --muted: #4b535c; --border: #afb8c1; --panel: #f6f8fa; --card: #eef2f6; --accent: #1f6feb; --accent-fg: #fff; --warn: #7d4e00; --warn-bg: #fff1b8; --danger: #cf222e; --danger-bg: #ffe3e3; --ok: #1a7f37; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1117; --fg: #f0f6fc; --muted: #b1bac4; --border: #4c555f; --panel: #161b22; --card: #1f2630; --accent: #2f81f7; --warn: #f2cc60; --warn-bg: #4a3a0b; --danger: #ff7b72; --danger-bg: #4b1d1f; --ok: #56d364; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 "Yu Gothic UI", "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+button, select, input, textarea { font: inherit; color: var(--fg); }
+button { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; padding: 7px 22px; }
+select, input[type=text] { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+#head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+#head h1 { font-size: 16px; margin: 0; flex: 1; }
+#main { flex: 1; min-height: 0; display: flex; }
+#left { flex: none; width: 430px; min-width: 330px; border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 12px; gap: 10px; overflow: auto; }
+#right { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 16px; gap: 8px; }
+#drop { border: 2px dashed var(--border); border-radius: 10px; padding: 14px 10px; text-align: center; color: var(--muted); background: var(--panel); }
+#drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--fg); }
+#drop .big { font-size: 16px; font-weight: 600; color: var(--fg); }
+#drop .btns { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+#kinds { font-size: 12px; margin-top: 6px; }
+#list { flex: 1; min-height: 120px; border: 1px solid var(--border); border-radius: 8px; overflow: auto; background: var(--bg); }
+.row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); cursor: pointer; }
+.row:last-child { border-bottom: none; }
+.row:hover { background: var(--panel); }
+.row.sel { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
+.row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .kd { flex: none; font-size: 12px; color: var(--muted); }
+.row .st { flex: none; font-size: 12px; font-weight: 700; min-width: 4.2em; text-align: right; }
+.row .st.ok { color: var(--ok); } .row .st.ng { color: var(--danger); } .row .st.run { color: var(--accent); } .row .st.wait, .row .st.skip { color: var(--muted); }
+.row .st.warn { color: var(--warn); }
+.row .x { flex: none; border: none; background: transparent; padding: 0 4px; color: var(--muted); }
+.empty { color: var(--muted); padding: 14px; text-align: center; font-size: 14px; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0; padding: 8px 12px 10px; }
+legend { font-size: 12px; font-weight: 700; color: var(--muted); padding: 0 6px; }
+fieldset label { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+#outdir { flex: 1; min-width: 0; }
+.line { display: flex; align-items: center; gap: 6px; }
+#prog { height: 6px; background: var(--card); border-radius: 3px; overflow: hidden; display: none; }
+#prog.on { display: block; }
+#progbar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+#rhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#rhead .title { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#outpath { font-size: 12px; color: var(--muted); word-break: break-all; }
+#notes { max-height: 34%; overflow: auto; }
+.note { border-radius: 6px; padding: 6px 12px; margin: 0 0 6px; font-size: 13.5px; line-height: 1.55; }
+.note.warn { background: var(--warn-bg); color: var(--warn); }
+.note.err { background: var(--danger-bg); color: var(--danger); font-weight: 600; white-space: pre-wrap; }
+.note h3 { margin: 0 0 3px; font-size: 13px; }
+.note ul { margin: 0; padding-left: 18px; }
+#preview { flex: 1; min-height: 120px; width: 100%; resize: none; font: 13px/1.5 Consolas, "BIZ UDGothic", monospace; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; white-space: pre; }
+#welcome { color: var(--muted); line-height: 1.8; padding: 8px 4px; }
+#welcome h2 { margin: 0 0 6px; font-size: 17px; color: var(--fg); }
+#welcome ol { margin: 4px 0 10px; padding-left: 22px; }
+#status { font-size: 13px; color: var(--muted); padding: 4px 14px; border-top: 1px solid var(--border); min-height: 26px; }
+#status.warn { color: var(--warn); background: var(--warn-bg); font-weight: 600; }
+dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); max-width: 640px; width: 90%; padding: 16px 20px; }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size: 12px; background: var(--panel); padding: 8px; border-radius: 6px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="head">
+  <h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">文書を Markdown に変換する</span></h1>
+  <button id="btnAbout">このアプリについて</button>
+</div>
+<div id="main">
+  <div id="left">
+    <div id="drop">
+      <div class="big">ここに文書をドロップ</div>
+      <div>複数のファイルも、フォルダーも、まとめてドロップできます</div>
+      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
+      <div id="kinds"></div>
+    </div>
+    <div id="list"></div>
+    <fieldset>
+      <legend>保存先</legend>
+      <label><input type="radio" name="out" value="same" checked> 元のファイルと同じ場所</label>
+      <div class="line"><label style="margin:0"><input type="radio" name="out" value="dir"> 指定のフォルダー</label>
+        <input type="text" id="outdir" placeholder="フォルダーを選んでください" readonly><button id="btnDir">選ぶ...</button></div>
+    </fieldset>
+    <fieldset>
+      <legend>変換の設定</legend>
+      <div class="line"><span>同じ名前があるとき</span>
+        <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
+      <label title="HTML の main / article の本文だけにします（メニュー・フッターなどを省きたいとき）"><input type="checkbox" id="mainOnly"> HTML は本文だけにする</label>
+    </fieldset>
+    <div id="prog"><div id="progbar"></div></div>
+    <div class="line"><button class="primary" id="btnGo" disabled>変換する</button><button id="btnStop" hidden>中止</button><span id="count" style="color:var(--muted);font-size:13px"></span></div>
+  </div>
+  <div id="right">
+    <div id="welcome">
+      <h2>使い方</h2>
+      <ol><li>左の枠に、文書（HTML・Word・Excel・PowerPoint・PDF など）をドロップします。</li><li>保存先を選び、「変換する」を押します。</li><li>変換した文書を左の一覧から選ぶと、ここに結果と<b>注意</b>が出ます。</li></ol>
+      <p>変換で落としたもの・推測したものは、<b>注意</b>として必ず知らせます。見出しや表を PDF から作るときは、推測が入ります。元の文書と見比べてください。</p>
+      <p>画像だけのスキャン PDF は、そのままでは変換できません。OCR で文字を埋め込んだ PDF にしてから開いてください。</p>
+    </div>
+    <div id="detail" hidden style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0">
+      <div id="rhead"><span class="title" id="rtitle"></span>
+        <button id="btnCopy">Markdown をコピー</button><button id="btnOpen">Markdown を開く</button><button id="btnReveal">場所を開く</button></div>
+      <div id="outpath"></div>
+      <div id="notes"></div>
+      <textarea id="preview" readonly spellcheck="false"></textarea>
+    </div>
+  </div>
+</div>
+<div id="status"></div>
+<dialog id="dlgAbout">
+  <h2 style="margin-top:0" id="aboutTitle"></h2>
+  <p>HTML・Word・Excel・PowerPoint・PDF などの文書を、Markdown に変換します。</p>
+  <p id="aboutLog" style="font-size:13px;color:var(--muted)"></p>
+  <details><summary>使っている部品とライセンス</summary><pre id="notices"></pre></details>
+  <div style="text-align:right;margin-top:10px"><button id="btnAboutClose">閉じる</button></div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let items = [], sel = -1, polling = null, api = null, prefs = {};
+const STATUS = { wait: '待機', run: '変換中', ok: '完了', ng: '失敗', skip: '飛ばした' };
+
+function setStatus(msg, warn) { const s = $('status'); s.textContent = msg || ''; s.className = warn ? 'warn' : ''; }
+
+// ドロップ: dragover の既定動作はここ（素の JS）で止める。受け取りは Python 側（handleDrop を呼ぶ）。
+for (const ev of ['dragenter', 'dragover']) window.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) window.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || e.target === document.documentElement || !e.relatedTarget) $('drop').classList.remove('over'); });
+
+async function handleDrop(paths) { $('drop').classList.remove('over'); await addResult(await api.add_paths(paths)); }
+window.handleDrop = handleDrop;
+
+async function addResult(r) {
+  if (!r) return;
+  if (r.error) { setStatus(r.error, true); return; }
+  let msg = r.added + ' 件を足しました（合計 ' + r.total + ' 件）。';
+  if (r.skipped && r.skipped.length) msg += ' 取り込めなかったもの ' + r.skipped.length + ' 件: ' + r.skipped.slice(0, 3).map(s => s.path.split(/[\\/]/).pop() + '（' + s.reason + '）').join('、') + (r.skipped.length > 3 ? ' ほか' : '');
+  setStatus(msg, r.skipped && r.skipped.length > 0);
+  await refresh();
+}
+
+async function refresh() {
+  const p = await api.poll();
+  items = p.items;
+  render(p);
+  return p;
+}
+
+function statusOf(it) {
+  if (it.status === 'ok' && it.warnings.length) return ['完了・注意', 'warn'];
+  return [STATUS[it.status] || '', it.status];
+}
+
+function render(p) {
+  const list = $('list');
+  list.textContent = '';
+  if (!items.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'まだ文書がありません'; list.appendChild(d); }
+  items.forEach((it, i) => {
+    const r = document.createElement('div');
+    r.className = 'row' + (i === sel ? ' sel' : '');
+    r.title = it.path;
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = it.name;
+    const kd = document.createElement('span'); kd.className = 'kd'; kd.textContent = it.kind;
+    const [label, cls] = statusOf(it);
+    const st = document.createElement('span'); st.className = 'st ' + cls; st.textContent = label;
+    r.append(nm, kd, st);
+    if (!p.running) {
+      const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'この文書を一覧から外す';
+      x.onclick = async e => { e.stopPropagation(); await api.remove_item(i); if (sel === i) sel = -1; else if (sel > i) sel--; await refresh(); showDetail(); };
+      r.appendChild(x);
+    }
+    r.onclick = () => { sel = i; render(p); showDetail(); };
+    list.appendChild(r);
+  });
+  const todo = items.filter(it => ['wait', 'ng', 'skip'].includes(it.status)).length;
+  $('btnGo').disabled = p.running || !todo;
+  $('btnGo').textContent = items.some(it => it.status === 'ok') && todo ? '残りを変換する' : '変換する';
+  $('btnStop').hidden = !p.running;
+  $('btnClear').disabled = p.running;
+  $('btnPick').disabled = p.running;
+  $('prog').classList.toggle('on', p.running);
+  $('progbar').style.width = (p.total ? Math.round(100 * p.done / p.total) : 0) + '%';
+  $('count').textContent = p.total ? (p.running ? p.done + ' / ' + p.total + ' 件' : p.total + ' 件') : '';
+}
+
+async function showDetail() {
+  const it = items[sel];
+  $('welcome').hidden = !!it; $('detail').hidden = !it;
+  if (!it) return;
+  $('detail').style.display = 'flex';
+  $('rtitle').textContent = it.name;
+  $('outpath').textContent = it.out ? '→ ' + it.out + (it.images ? '（画像 ' + it.images + ' 点を、同じ場所の「…_images」へ保存）' : '') : '';
+  const notes = $('notes'); notes.textContent = '';
+  if (it.status === 'ng') {
+    const d = document.createElement('div'); d.className = 'note err';
+    d.textContent = it.message;
+    notes.appendChild(d);
+  } else if (it.status === 'skip') {
+    const d = document.createElement('div'); d.className = 'note warn'; d.textContent = it.message; notes.appendChild(d);
+  } else if (it.status === 'wait' || it.status === 'run') {
+    const d = document.createElement('div'); d.className = 'note warn'; d.textContent = it.status === 'run' ? '変換中です…' : 'まだ変換していません。'; notes.appendChild(d);
+  }
+  if (it.warnings && it.warnings.length) {
+    const d = document.createElement('div'); d.className = 'note warn';
+    const h = document.createElement('h3'); h.textContent = '注意 ' + it.warnings.length + ' 件（落としたもの・推測したもの・崩れうるところ）'; d.appendChild(h);
+    const ul = document.createElement('ul');
+    for (const w of it.warnings) { const li = document.createElement('li'); li.textContent = w; ul.appendChild(li); }
+    d.appendChild(ul); notes.appendChild(d);
+  }
+  const ok = it.status === 'ok';
+  $('btnCopy').disabled = !ok; $('btnOpen').disabled = !ok; $('btnReveal').disabled = !ok;
+  $('preview').value = '';
+  if (ok) {
+    const m = await api.get_markdown(sel);
+    $('preview').value = m.text + (m.truncated ? '\n\n…（長いので、ここには先頭の ' + m.text.length + ' 文字だけを出しています。書き出したファイルには全部入っています）' : '');
+  }
+}
+
+function outOptions() {
+  const mode = document.querySelector('input[name=out]:checked').value;
+  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked };
+}
+
+async function savePrefs() {
+  const o = outOptions();
+  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only });
+}
+
+$('btnPick').onclick = async () => addResult(await api.pick_files());
+$('btnClear').onclick = async () => { await api.clear_items(); sel = -1; await refresh(); showDetail(); setStatus('一覧を空にしました。'); };
+$('btnDir').onclick = async () => {
+  const r = await api.pick_folder();
+  if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
+};
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly')) el.onchange = savePrefs;
+
+$('btnGo').onclick = async () => {
+  const o = outOptions();
+  if (document.querySelector('input[name=out]:checked').value === 'dir' && !o.out_dir) { setStatus('保存先のフォルダーを選んでください。', true); return; }
+  await savePrefs();           // 変換を始めた時点の設定を、次回も使えるよう覚える
+  const r = await api.start(o);
+  if (r.error) { setStatus(r.error, true); return; }
+  setStatus(r.started + ' 件の変換を始めました。');
+  startPolling();
+};
+$('btnStop').onclick = async () => { await api.cancel(); setStatus('中止しています（いま変換中の 1 件が終わったら止まります）…'); };
+
+function startPolling() {
+  if (polling) return;
+  polling = setInterval(async () => {
+    const p = await refresh();
+    if (sel >= 0 && items[sel] && items[sel].status !== 'run') showDetail();
+    if (!p.running) {
+      clearInterval(polling); polling = null;
+      const ok = items.filter(i => i.status === 'ok').length, ng = items.filter(i => i.status === 'ng').length, sk = items.filter(i => i.status === 'skip').length;
+      const warn = items.filter(i => i.status === 'ok' && i.warnings.length).length;
+      setStatus('変換が終わりました: 完了 ' + ok + ' 件' + (warn ? '（うち注意あり ' + warn + ' 件）' : '') + (ng ? '、失敗 ' + ng + ' 件' : '') + (sk ? '、飛ばした ' + sk + ' 件' : '') + '。', ng > 0);
+      if (sel < 0) { const first = items.findIndex(i => i.status === 'ng' || i.warnings.length); sel = first >= 0 ? first : items.findIndex(i => i.status === 'ok'); await refresh(); }
+      showDetail();
+    }
+  }, 300);
+}
+
+$('btnCopy').onclick = async () => { const t = await api.get_full_markdown(sel); setStatus((await api.copy_text(t)) ? 'Markdown をクリップボードへコピーしました。' : 'コピーできませんでした。', false); };
+$('btnOpen').onclick = async () => { if (items[sel] && !(await api.open_path(items[sel].out))) setStatus('開けませんでした（ファイルが移動・削除された可能性があります）。', true); };
+$('btnReveal').onclick = async () => { if (items[sel] && !(await api.reveal(items[sel].out))) setStatus('場所を開けませんでした（ファイルが移動・削除された可能性があります）。', true); };
+
+$('btnAbout').onclick = async () => {
+  const info = await api.get_info(), log = await api.log_info();
+  $('aboutTitle').textContent = info.name + ' v' + info.version;
+  $('aboutLog').textContent = '動作の記録（ログ）: ' + (log.path || '') + '（文書の中身は書きません）';
+  $('notices').textContent = await api.get_notices();
+  $('dlgAbout').showModal();
+};
+$('btnAboutClose').onclick = () => $('dlgAbout').close();
+
+window.addEventListener('pywebviewready', async () => {
+  api = window.pywebview.api;
+  const info = await api.get_info();
+  $('kinds').textContent = '対応: ' + info.kinds.join(' ');
+  prefs = await api.get_prefs();
+  if (prefs.out_dir) $('outdir').value = prefs.out_dir;
+  if (prefs.out_mode === 'dir' && prefs.out_dir) document.querySelector('input[name=out][value=dir]').checked = true;
+  if (prefs.exists) $('exists').value = prefs.exists;
+  $('mainOnly').checked = !!prefs.main_only;
+  await refresh();
+  setStatus('文書をドロップしてください。');
+});
+</script>
+</body>
+</html>

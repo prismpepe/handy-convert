@@ -81,7 +81,8 @@ def convert(path, **options):
     if kind is None:
         ext = os.path.splitext(path)[1] or "（拡張子なし）"
         raise Unsupported("対応していない形式です: %s\n対応: %s" % (ext, " ".join(SUPPORTED)))
-    stem = os.path.splitext(os.path.basename(path))[0]
+    # 出力の名前（画像のフォルダー名にも使う）。同名の出力を避けて別名にするとき、呼び出し側が指定する
+    stem = options.pop("stem", None) or os.path.splitext(os.path.basename(path))[0]
     sink = ImageSink(stem)
     result = Result()
     try:

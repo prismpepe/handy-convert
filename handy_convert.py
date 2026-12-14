@@ -1,0 +1,368 @@
+"""Handy Convert（Windows）: HTML・Word・Excel・PowerPoint・PDF などを、Markdown に変換する。
+
+使い方:
+    HandyConvert.exe
+
+画面は Edge の WebView2。変換の中核は converter.py（画面に依存しない）。共通部品は handy_core（Handy Core）。
+画面の「変換」は別スレッドで動かし、進み具合は画面が poll() で取りに来る。
+（ワーカーから画面の部品を触らない。pywebview の evaluate_js も、変換の途中では呼ばない。）
+"""
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import threading
+from ctypes import wintypes
+
+from handy_core import clipboard, dialogs, runtime
+
+import applog
+import convert_cli
+import winplace
+from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
+
+APP_NAME = "Handy Convert"
+APP_VERSION = "0.1.0"
+APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
+APP_DIR = "HandyConvert"
+REPO_URL = "https://github.com/prismpepe/handy-convert"
+MAX_PREVIEW = 400_000          # 画面に出す Markdown の最大文字数（書き出すファイルは全部）
+MAX_FILES = 500                # フォルダーのドロップで、一度に取り込む最大数
+
+settings = runtime.Settings(APP_DIR)
+applog.configure(os.path.join(os.path.dirname(settings.path()), "HandyConvert.log"), True)
+_PREFS_LOCK = threading.Lock()
+
+KIND_LABEL = {"html": "HTML", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint", "pdf": "PDF",
+              "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト"}
+
+
+def resource_path(name):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
+def expand_paths(paths):
+    """ファイルとフォルダーの一覧から、変換できるファイルを集める。[(パス, 理由)] ではなく、
+    {"files": [...], "skipped": [(パス, 理由)]}。フォルダーは中まで探す（MAX_FILES まで）。"""
+    files, skipped, seen = [], [], set()
+
+    def add(p):
+        key = os.path.normcase(os.path.abspath(p))
+        if key in seen:
+            return
+        seen.add(key)
+        if kind_of(p) is None:
+            skipped.append((p, "対応していない形式です"))
+        elif len(files) >= MAX_FILES:
+            skipped.append((p, "一度に取り込めるのは %d 件までです" % MAX_FILES))
+        else:
+            files.append(p)
+
+    for p in paths:
+        if os.path.isdir(p):
+            for root, dirs, names in os.walk(p):
+                dirs.sort()
+                for n in sorted(names):
+                    if kind_of(n) is not None:         # フォルダーの中の対応外は、数えない（一覧が埋まるため）
+                        add(os.path.join(root, n))
+        elif os.path.isfile(p):
+            add(p)
+        else:
+            skipped.append((p, "見つかりません"))
+    return {"files": files, "skipped": skipped}
+
+
+def pick_documents(initial_dir=None):
+    """変換するファイルを、まとめて選ぶ。"""
+    exts = ";".join("*" + e for e in SUPPORTED)
+    buf = ctypes.create_unicode_buffer(65536)
+    filt = ctypes.create_unicode_buffer("文書 (%s)\0%s\0All files (*.*)\0*.*\0\0" % (exts, exts), 1024)
+    ofn = dialogs.OPENFILENAMEW()
+    ofn.lStructSize = ctypes.sizeof(dialogs.OPENFILENAMEW)
+    ofn.hwndOwner = dialogs.user32.GetForegroundWindow()
+    ofn.lpstrFilter = ctypes.cast(filt, wintypes.LPCWSTR)
+    ofn.nFilterIndex = 1
+    ofn.lpstrFile = ctypes.cast(buf, wintypes.LPWSTR)
+    ofn.nMaxFile = len(buf)
+    ofn.lpstrInitialDir = initial_dir
+    ofn.lpstrTitle = "変換する文書を選ぶ（複数選べます）"
+    ofn.Flags = (dialogs.OFN_FILEMUSTEXIST | dialogs.OFN_PATHMUSTEXIST | dialogs.OFN_EXPLORER
+                 | dialogs.OFN_NOCHANGEDIR | 0x200)          # 0x200 = OFN_ALLOWMULTISELECT
+    if not dialogs.comdlg32.GetOpenFileNameW(ctypes.byref(ofn)):
+        return []
+    return parse_multiselect(buf.raw)
+
+
+def parse_multiselect(raw):
+    """複数選択の結果（フォルダー\\0名前1\\0名前2\\0\\0。1 つだけなら、フルパス）を、パスの一覧にする。"""
+    parts = raw.split("\0")
+    while parts and parts[-1] == "":
+        parts.pop()
+    if len(parts) <= 1:
+        return parts
+    return [os.path.join(parts[0], n) for n in parts[1:]]
+
+
+class Api:
+    def __init__(self):
+        self._window = None
+        self._lock = threading.Lock()
+        self._items = []          # [{path, name, kind, status, message, out, warnings, images, chars, ocr}]
+        self._md = {}             # 添字 → プレビュー用の Markdown
+        self._thread = None
+        self._cancel = False
+
+    # ----- 基本 -----
+    def get_info(self):
+        return {"name": APP_NAME, "version": APP_VERSION, "repo": REPO_URL, "kinds": SUPPORTED}
+
+    def get_notices(self):
+        try:
+            with open(resource_path("THIRD_PARTY_NOTICES.md"), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return "THIRD_PARTY_NOTICES.md を読めませんでした。"
+
+    def get_prefs(self):
+        return settings.load().get("prefs", {})
+
+    def set_prefs(self, prefs):
+        if isinstance(prefs, dict):
+            with _PREFS_LOCK:
+                data = settings.load()
+                merged = dict(data.get("prefs", {}))
+                merged.update({k: v for k, v in prefs.items() if isinstance(k, str) and isinstance(v, (str, int, bool))})
+                data["prefs"] = merged
+                settings.save(data)
+            if "log" in prefs:
+                applog.set_enabled(prefs["log"])
+        return True
+
+    def log(self, msg):
+        applog.log("画面: %s" % str(msg)[:300])
+        return True
+
+    def log_info(self):
+        return {"path": applog.path(), "on": applog.enabled()}
+
+    def open_log_folder(self):
+        p = applog.path()
+        if p and os.path.isdir(os.path.dirname(p)):
+            os.startfile(os.path.dirname(p))
+            return True
+        return False
+
+    def open_external(self, url):
+        return runtime.open_external(url)
+
+    def copy_text(self, text):
+        try:
+            clipboard.set_text(str(text))
+            return True
+        except Exception:
+            return False
+
+    # ----- ファイルの取り込み -----
+    def pick_files(self):
+        return self.add_paths(pick_documents(None))
+
+    def pick_folder(self):
+        return {"path": dialogs.pick_folder(None) or ""}
+
+    def add_paths(self, paths):
+        """ファイル・フォルダーを一覧へ足す。実行中は足さない。足したものと、取り込めなかったものを返す。"""
+        with self._lock:
+            if self._running():
+                return {"error": "変換中は、ファイルを足せません。"}
+            found = expand_paths([str(p) for p in (paths or [])])
+            have = {os.path.normcase(os.path.abspath(i["path"])) for i in self._items}
+            added = 0
+            for p in found["files"]:
+                if os.path.normcase(os.path.abspath(p)) in have:
+                    continue
+                self._items.append({"path": p, "name": os.path.basename(p), "kind": KIND_LABEL.get(kind_of(p), ""),
+                                    "status": "wait", "message": "", "out": "", "warnings": [], "images": 0,
+                                    "chars": 0, "ocr": False})
+                added += 1
+            return {"added": added, "skipped": [{"path": p, "reason": r} for p, r in found["skipped"]],
+                    "total": len(self._items)}
+
+    def remove_item(self, index):
+        with self._lock:
+            if self._running() or not (0 <= index < len(self._items)):
+                return False
+            del self._items[index]
+            self._md = {(k if k < index else k - 1): v for k, v in self._md.items() if k != index}   # 添字を詰める
+            return True
+
+    def clear_items(self):
+        with self._lock:
+            if self._running():
+                return False
+            self._items, self._md = [], {}
+            return True
+
+    # ----- 変換 -----
+    def _running(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, options):
+        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only。"""
+        with self._lock:
+            if self._running():
+                return {"error": "変換中です。"}
+            todo = [i for i, it in enumerate(self._items) if it["status"] in ("wait", "ng", "skip")]
+            if not todo:
+                return {"error": "変換するファイルがありません。"}
+            opt = {"out_dir": str((options or {}).get("out_dir") or ""),
+                   "exists": (options or {}).get("exists") if (options or {}).get("exists") in ("rename", "overwrite", "skip") else "rename",
+                   "main_only": bool((options or {}).get("main_only"))}
+            if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
+                try:
+                    os.makedirs(opt["out_dir"], exist_ok=True)
+                except OSError as e:
+                    return {"error": "保存先のフォルダーを作れませんでした: %s" % e}
+            for i in todo:
+                self._items[i].update(status="wait", message="", out="", warnings=[], images=0, chars=0, ocr=False)
+                self._md.pop(i, None)
+            self._cancel = False
+            self._thread = threading.Thread(target=self._work, args=(todo, opt), daemon=True)
+            self._thread.start()
+            applog.log("変換を開始: %d 件" % len(todo))
+            return {"started": len(todo)}
+
+    def cancel(self):
+        self._cancel = True
+        return True
+
+    def _set(self, i, **kw):
+        with self._lock:
+            self._items[i].update(kw)
+
+    def _work(self, todo, opt):
+        for i in todo:
+            if self._cancel:
+                for j in todo:
+                    if self._items[j]["status"] == "wait":
+                        self._set(j, status="skip", message="中止しました")
+                break
+            self._set(i, status="run")
+            try:
+                self._convert_one(i, opt)
+            except Exception as e:      # 想定外でも、1 件の失敗で全体を止めない
+                applog.log("想定外の失敗: %s: %s" % (type(e).__name__, e))
+                self._set(i, status="ng", message="想定外のエラー: %s: %s" % (type(e).__name__, e))
+        applog.log("変換を終了")
+
+    def _convert_one(self, i, opt):
+        src = self._items[i]["path"]
+        out_dir = opt["out_dir"] or os.path.dirname(os.path.abspath(src))
+        base = os.path.splitext(os.path.basename(src))[0]
+        if opt["exists"] == "skip" and os.path.exists(os.path.join(out_dir, base + ".md")):
+            self._set(i, status="skip", message="同名の .md がすでにあるので、飛ばしました")
+            return
+        stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
+        try:
+            r = convert(src, stem=stem, main_only=opt["main_only"])
+            out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
+        except NeedsOcr as e:
+            self._set(i, status="ng", message=str(e), ocr=True)
+            return
+        except ConvertError as e:
+            self._set(i, status="ng", message=str(e))
+            return
+        except OSError as e:
+            self._set(i, status="ng", message="書き出せませんでした: %s" % e)
+            return
+        with self._lock:
+            self._md[i] = r.markdown
+        self._set(i, status="ok", out=out, warnings=list(r.warnings), images=len(r.images), chars=len(r.markdown))
+
+    def poll(self):
+        with self._lock:
+            done = sum(1 for it in self._items if it["status"] in ("ok", "ng", "skip"))
+            return {"running": self._running(), "done": done, "total": len(self._items),
+                    "items": [dict(it) for it in self._items]}
+
+    def get_markdown(self, index):
+        with self._lock:
+            text = self._md.get(index)
+        if text is None:
+            return {"text": "", "truncated": False}
+        if len(text) > MAX_PREVIEW:
+            return {"text": text[:MAX_PREVIEW], "truncated": True, "length": len(text)}
+        return {"text": text, "truncated": False}
+
+    def get_full_markdown(self, index):
+        with self._lock:
+            return self._md.get(index) or ""
+
+    # ----- 結果を開く -----
+    def reveal(self, path):
+        """エクスプローラーで、そのファイルを選んだ状態で開く。"""
+        p = os.path.normpath(str(path))
+        if not os.path.exists(p):
+            return False
+        subprocess.Popen(["explorer", "/select,", p])
+        return True
+
+    def open_path(self, path):
+        p = str(path)
+        if not os.path.exists(p):
+            return False
+        os.startfile(p)
+        return True
+
+
+def build_html():
+    with open(resource_path("ui.html"), encoding="utf-8") as f:
+        return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME)
+
+
+def install_drop(window):
+    """ウィンドウへのドロップを受ける。複数のファイル・フォルダーを、画面の handleDrop(paths) へ渡す。
+    受けないと、WebView2 がファイルをブラウザーで開こうとする。dragover の既定動作は画面側（ui.html）で止める。"""
+    from webview.dom import DOMEventHandler
+    from handy_core import filedrop
+
+    def on_drop(event):
+        paths = filedrop.dropped_paths(event)
+        if paths:
+            window.evaluate_js("handleDrop(%s)" % json.dumps(paths))
+
+    window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True, stop_propagation=True)
+
+
+def main():
+    runtime.set_dpi_mode()
+    import webview
+    geo = settings.load().get("window") or {}
+    place = winplace.initial_placement(geo)
+    applog.configure(applog.path(), settings.load().get("prefs", {}).get("log", True) is not False)
+    applog.log("起動: %s / Python %s / %s" % (APP_TITLE, sys.version.split()[0], sys.platform))
+    sys.excepthook = lambda t, v, tb: applog.log("未処理の例外: %s: %s" % (t.__name__, v))
+    api = Api()
+    window = webview.create_window(APP_TITLE, html=build_html(), js_api=api, min_size=(860, 580), **place)
+    api._window = window
+
+    def on_loaded():
+        applog.log("画面を読み込みました")
+        winplace.restore(window, geo)
+        try:
+            install_drop(window)
+        except Exception as e:
+            applog.log("ドロップの受け口を付けられませんでした: %s" % e)
+
+    window.events.loaded += on_loaded
+    window.events.closing += lambda: (applog.log("終了します"), winplace.save(window, settings))
+    try:
+        webview.start()
+    except Exception as e:
+        applog.log("webview.start が失敗: %s: %s" % (type(e).__name__, e))
+        raise
+
+
+if __name__ == "__main__":
+    main()

@@ -20,6 +20,17 @@ HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換
 | PDF（文字の層があるもの） | .pdf |
 | 表・JSON・Jupyter・テキスト | .csv .tsv .json .ipynb .txt .md |
 
+## 使い方（画面）
+
+`HandyConvert.exe` を開き、文書（複数・フォルダーも可）を枠へドロップして「変換する」を押します。変換した文書を一覧から選ぶと、Markdown と**注意**（落とした・推測した・崩れうる箇所）が出ます。
+
+![変換結果と注意](docs/images/HandyConvert-result.png)
+
+- 保存先は「元のファイルと同じ場所」か、指定のフォルダー。同じ名前があるときは「別の名前で保存する（既定）」「上書きする」「飛ばす」から選べます。**既定では、既存のファイルを上書きしません。**
+- 画像だけのスキャン PDF は、理由を示して失敗にします（OCR で文字を埋め込んだ PDF にしてから開く）。
+
+![スキャン PDF](docs/images/HandyConvert-ocr.png)
+
 ## 使い方（コマンドライン）
 
 ```

@@ -1,3 +1,4 @@
+-e ../HandyCore
 beautifulsoup4
 lxml
 markdownify

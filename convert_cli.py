@@ -12,9 +12,19 @@ import sys
 from converter import ConvertError, convert, SUPPORTED
 
 
-def write_result(result, src, out_dir, force=False):
-    """変換結果を書き出す。書いた .md のパスを返す。既存を黙って上書きしない。"""
-    stem = os.path.splitext(os.path.basename(src))[0]
+def free_stem(out_dir, stem):
+    """同名の出力（.md と、画像のフォルダー）が無い名前を返す。あれば「名前 (2)」「名前 (3)」…。"""
+    n, name = 1, stem
+    while os.path.exists(os.path.join(out_dir, name + ".md")) or os.path.exists(os.path.join(out_dir, name + "_images")):
+        n += 1
+        name = "%s (%d)" % (stem, n)
+    return name
+
+
+def write_result(result, src, out_dir, force=False, stem=None):
+    """変換結果を書き出す。書いた .md のパスを返す。既存を黙って上書きしない。
+    stem を指定したときは、その名前で書く（convert にも同じ stem を渡しておくこと。画像の相対パスが合わなくなる）。"""
+    stem = stem or os.path.splitext(os.path.basename(src))[0]
     os.makedirs(out_dir, exist_ok=True)
     md_path = os.path.join(out_dir, stem + ".md")
     if os.path.exists(md_path) and not force:

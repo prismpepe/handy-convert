@@ -1,0 +1,185 @@
+"""実際の画面（Edge WebView2）で、文書の取り込み・変換・結果の表示を確かめる。
+
+    .venv\Scripts\python tests\gui_check.py
+
+設定の置き場所は一時フォルダーへ向ける（利用者の設定を書き換えない）。OS のダイアログは出さない。
+"""
+import json as _json
+import os
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+os.environ['APPDATA'] = tempfile.mkdtemp(prefix='hc_appdata_')
+import webview
+import handy_convert as app
+import handy_core.nodialog  # noqa: F401  OS のダイアログを出さない
+from test_convert import make_pdf, make_table_pdf, grid
+import conftest
+
+work = tempfile.mkdtemp(prefix='hc_work_')
+api = app.Api()
+w = webview.create_window('t', html=app.build_html(), js_api=api, width=1200, height=800, x=20, y=20)
+api._window = w
+results = []
+
+
+def js(code):
+    return w.evaluate_js(code)
+
+
+def check(name, got, want):
+    ok = got == want
+    results.append(ok)
+    print(('OK ' if ok else 'NG ') + name + ('' if ok else '\n    実際: %r\n    期待: %r' % (got, want)), flush=True)
+
+
+def wait(code, timeout=60):
+    t = time.time()
+    while time.time() - t < timeout:
+        try:
+            if js(code):
+                return True
+        except Exception:
+            pass
+        time.sleep(.2)
+    return False
+
+
+def make_samples():
+    d = os.path.join(work, 'src')
+    os.makedirs(d)
+    with open(os.path.join(d, 'a.html'), 'w', encoding='utf-8') as f:
+        f.write('<html><body><nav>メニュー</nav><main><h1>見出し</h1><p>本文</p></main></body></html>')
+    with open(os.path.join(d, 'b.csv'), 'w', encoding='utf-8') as f:
+        f.write('名前,値\nあ,1\n')
+    # 文字のある PDF（罫線のある表つき）と、画像だけの PDF
+    def build(c):
+        c.drawString(60, 790, "表の前の文です。")
+        xs, ys = [60, 200, 340], [760, 730, 700]
+        grid(c, xs, ys)
+        for r, row in enumerate([["区分", "内容"], ["本則", "第1条"]]):
+            for k, t in enumerate(row):
+                c.drawString(xs[k] + 6, ys[r] - 20, t)
+    make_table_pdf(os.path.join(d, 'c.pdf'), build)
+    png = os.path.join(work, 'x.png')
+    open(png, 'wb').write(conftest.png_bytes())
+    make_pdf(os.path.join(d, 'scan.pdf'), [[]], image=png)
+    with open(os.path.join(d, 'memo.xyz'), 'w') as f:
+        f.write('x')
+    return d
+
+
+def run():
+    time.sleep(1)
+    if not wait("window.pywebview && window.pywebview.api && document.getElementById('list') && typeof handleDrop === 'function'", 40):
+        print('画面が起動しませんでした')
+        results.append(False)
+        w.destroy()
+        return
+    time.sleep(.5)
+    src = make_samples()
+
+    # ---- 起動直後 ----
+    check('起動直後: 使い方が出ていて、変換ボタンは押せない',
+          (js("!document.getElementById('welcome').hidden"), js("document.getElementById('btnGo').disabled")), (True, True))
+    check('対応形式が、画面に出ている', js("document.getElementById('kinds').textContent.includes('.pdf')"), True)
+
+    # ---- ドロップ（フォルダーごと）。対応外は取り込まず、知らせる ----
+    js("handleDrop(%s); null" % _json.dumps([src]))
+    time.sleep(.8)
+    names = js("Array.from(document.querySelectorAll('#list .row .nm')).map(e => e.textContent)")
+    check('フォルダーのドロップで、対応する文書だけが並ぶ（対応外の .xyz は入らない）',
+          sorted(names), ['a.html', 'b.csv', 'c.pdf', 'scan.pdf'])
+    check('変換ボタンが押せるようになる', js("document.getElementById('btnGo').disabled"), False)
+    # 同じものをもう一度ドロップしても、二重に入らない
+    js("handleDrop(%s); null" % _json.dumps([os.path.join(src, 'a.html')]))
+    time.sleep(.5)
+    check('同じファイルをもう一度ドロップしても、重複しない', js("document.querySelectorAll('#list .row').length"), 4)
+    # 対応外のファイルだけをドロップすると、知らせる
+    js("handleDrop(%s); null" % _json.dumps([os.path.join(src, 'memo.xyz')]))
+    time.sleep(.5)
+    check('対応外だけのドロップは、取り込めなかったと知らせる', js("document.getElementById('status').textContent.includes('取り込めなかった')"), True)
+    check('　その知らせは警告の色', js("document.getElementById('status').className"), 'warn')
+
+    # ---- 保存先を指定して変換 ----
+    out = os.path.join(work, 'out')
+    js("document.getElementById('outdir').value = %s; document.querySelector('input[name=out][value=dir]').checked = true; null" % _json.dumps(out))
+    js("document.getElementById('btnGo').click(); null")
+    ok = wait("document.getElementById('status').textContent.includes('変換が終わりました')", 90)
+    check('変換が終わった', ok, True)
+    st = js("Array.from(document.querySelectorAll('#list .row')).map(r => r.querySelector('.nm').textContent + ':' + r.querySelector('.st').textContent)")
+    check('各文書の状態（PDF は表つきで完了・注意、スキャン PDF は失敗）', sorted(st),
+          sorted(['a.html:完了・注意', 'b.csv:完了・注意', 'c.pdf:完了・注意', 'scan.pdf:失敗']))
+    check('終わりの知らせに、失敗の件数が出て、警告の色になる',
+          (js("document.getElementById('status').textContent.includes('失敗 1 件')"), js("document.getElementById('status').className")), (True, 'warn'))
+    check('書き出されたファイル', sorted(os.listdir(out)), ['a.md', 'b.md', 'c.md'])
+    check('本文は、元の文書どおり', open(os.path.join(out, 'c.md'), encoding='utf-8').read().count('| 区分 | 内容 |'), 1)
+
+    # ---- 結果の表示 ----
+    def select(name):
+        js("Array.from(document.querySelectorAll('#list .row')).find(r => r.querySelector('.nm').textContent === %r).click(); null" % name)
+        time.sleep(.6)
+    select('c.pdf')
+    check('PDF を選ぶと、Markdown が出る', js("document.getElementById('preview').value.includes('| 区分 | 内容 |')"), True)
+    check('注意が、件数つきで出る', js("document.querySelector('#notes .note.warn h3').textContent.startsWith('注意 ')"), True)
+    check('注意に、表の復元の知らせが入る', js("document.getElementById('notes').textContent.includes('罫線のある表 1 個')"), True)
+    check('出力先が出る', js("document.getElementById('outpath').textContent.includes('c.md')"), True)
+    select('scan.pdf')
+    check('スキャン PDF は、失敗の理由を出し、OCR が要ると分かる',
+          js("document.querySelector('#notes .note.err').textContent.includes('OCR')"), True)
+    check('　失敗のときは、コピー・開くボタンが押せない', js("document.getElementById('btnCopy').disabled && document.getElementById('btnOpen').disabled"), True)
+    check('　プレビューは空', js("document.getElementById('preview').value"), '')
+    select('a.html')
+    check('HTML: 全体を変換した知らせ（本文だけの案内つき）', js("document.getElementById('notes').textContent.includes('本文だけ')"), True)
+    check('HTML: nav も入っている（本文だけにしていない）', js("document.getElementById('preview').value.includes('メニュー')"), True)
+
+    # ---- 同名があるとき: 別名で保存 → 上書き → 飛ばす ----
+    def rerun(exists, main_only=False):
+        js("document.getElementById('exists').value = %r; document.getElementById('mainOnly').checked = %s; null" % (exists, 'true' if main_only else 'false'))
+        js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); document.getElementById('btnGo').click(); })(); null" % _json.dumps([os.path.join(src, 'a.html'), os.path.join(src, 'c.pdf')]))
+        wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60)
+        time.sleep(.5)
+    js("document.getElementById('status').textContent = ''; null")
+    rerun('rename')
+    check('別名で保存: 「名前 (2)」になり、元は消えない',
+          sorted(f for f in os.listdir(out) if f.endswith('.md')), ['a (2).md', 'a.md', 'b.md', 'c (2).md', 'c.md'])
+    js("document.getElementById('status').textContent = ''; null")
+    rerun('skip')
+    check('飛ばす: 増えない・状態が「飛ばした」',
+          (len([f for f in os.listdir(out) if f.endswith('.md')]), js("Array.from(document.querySelectorAll('#list .st')).map(e => e.textContent).join()")),
+          (5, '飛ばした,飛ばした'))
+    js("document.getElementById('status').textContent = ''; null")
+    rerun('overwrite', main_only=True)
+    check('上書き＋本文だけ: 件数は増えず、nav が消える',
+          (len([f for f in os.listdir(out) if f.endswith('.md')]), 'メニュー' in open(os.path.join(out, 'a.md'), encoding='utf-8').read()), (5, False))
+
+    # ---- 項目を外す・一覧を空にする ----
+    js("document.querySelector('#list .row .x').click(); null")
+    time.sleep(.6)
+    check('✕ で、その文書だけが外れる', js("document.querySelectorAll('#list .row').length"), 1)
+    js("document.getElementById('btnClear').click(); null")
+    time.sleep(.5)
+    check('一覧を空にすると、使い方に戻る', (js("document.querySelectorAll('#list .row').length"), js("document.getElementById('welcome').hidden")), (0, False))
+
+    # ---- 設定の保存 ----
+    prefs = api.get_prefs()
+    check('設定が保存される（保存先・同名の扱い・本文だけ）', (prefs.get('exists'), prefs.get('main_only'), prefs.get('out_mode')), ('overwrite', True, 'dir'))
+
+    # ---- このアプリについて ----
+    js("document.getElementById('btnAbout').click(); null")
+    time.sleep(.6)
+    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.1.0')"),
+          js("document.getElementById('notices').textContent.length > 50")), (True, True))
+    w.destroy()
+
+
+t = threading.Thread(target=run, daemon=True)
+t.start()
+webview.start()
+print('\nRESULT %d / %d' % (sum(results), len(results)))
+sys.exit(0 if results and all(results) else 1)
