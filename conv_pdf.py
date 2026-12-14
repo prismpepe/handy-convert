@@ -8,13 +8,15 @@ PDF は「文字の座標」の集まりで、見出し・段落・表の構造�
 
 文字の層が無い PDF（スキャン）は NeedsOcr で止める。OCR は、このアプリには入れない。
 """
+import bisect
 import re
 import statistics
 from collections import Counter
 
 from pdfminer.high_level import extract_pages
-from pdfminer.layout import LAParams, LTChar, LTTextContainer, LTTextLine
+from pdfminer.layout import LAParams, LTChar, LTCurve, LTLine, LTRect, LTTextContainer, LTTextLine
 
+from conv_text import md_table
 from converter import ConvertError, NeedsOcr
 
 _BULLET = re.compile(r"^\s*[・•·●○▪■□◆◇▶‣◦]\s*")
@@ -41,10 +43,13 @@ def fix_radicals(text):
 
 
 class _Line:
-    __slots__ = ("text", "size", "x0", "y0", "y1", "box")
+    __slots__ = ("text", "size", "x0", "x1", "y0", "y1", "box", "md", "chars")
 
-    def __init__(self, text, size, x0, y0, y1, box):
+    def __init__(self, text, size, x0, y0, y1, box, x1=None, md=None):
         self.text, self.size, self.x0, self.y0, self.y1, self.box = text, size, x0, y0, y1, box
+        self.x1 = x0 if x1 is None else x1
+        self.md = md          # 表の印（表の Markdown。ふつうの行は None）
+        self.chars = []       # 1 文字ずつの (文字, x0, y0, x1, y1, 大きさ)。表のマスを組み立て直すのに使う
 
 
 _radicals = [0]      # 直した部首の数（変換 1 回ごとにリセット）
@@ -67,7 +72,216 @@ def _lines_of(page):
             _radicals[0] += fixed
             sizes = [c.size for c in ln if isinstance(c, LTChar)]
             size = round(statistics.median(sizes), 1) if sizes else 0.0
-            out.append(_Line(text, size, ln.x0, ln.y0, ln.y1, boxes))
+            line = _Line(text, size, ln.x0, ln.y0, ln.y1, boxes, x1=ln.x1)
+            line.chars = [(fix_radicals(c.get_text())[0], c.x0, c.y0, c.x1, c.y1, c.size)
+                          for c in ln if isinstance(c, LTChar)]
+            out.append(line)
+    return out
+
+
+
+# ---------------- 罫線のある表 ----------------
+
+_THIN = 2.5      # この太さ（pt）以下の四角は、罫線とみなす（デジタル作成の PDF は罫線を細い四角で描く）
+
+
+def _segments(page):
+    """罫線を ("h", y, x0, x1) と ("v", x, y0, y1) の形で集める。"""
+    segs = []
+    for el in page:
+        if not isinstance(el, (LTRect, LTLine, LTCurve)):
+            continue
+        w, h = el.x1 - el.x0, el.y1 - el.y0
+        if w <= _THIN < h:
+            segs.append(("v", (el.x0 + el.x1) / 2, el.y0, el.y1))
+        elif h <= _THIN < w:
+            segs.append(("h", (el.y0 + el.y1) / 2, el.x0, el.x1))
+        elif w > _THIN and h > _THIN and isinstance(el, LTRect) and el.stroke and not el.fill:
+            # 枠だけの四角（Word の表など）は、4 辺を罫線として数える
+            segs += [("h", el.y0, el.x0, el.x1), ("h", el.y1, el.x0, el.x1),
+                     ("v", el.x0, el.y0, el.y1), ("v", el.x1, el.y0, el.y1)]
+    return segs
+
+
+def _cluster(values, tol=2.0):
+    """近い値をひとまとめにして、代表の値を昇順で返す。"""
+    out = []
+    for v in sorted(values):
+        if out and v - out[-1][-1] <= tol:
+            out[-1].append(v)
+        else:
+            out.append([v])
+    return [sum(g) / len(g) for g in out]
+
+
+def _components(segs, tol=2.0):
+    """つながっている（触れている）罫線ごとに分ける。1 ページに複数の表があるため。"""
+    def box(sg):
+        k, c, a, b = sg
+        return (a, c, b, c) if k == "h" else (c, a, c, b)
+
+    boxes = [box(sg) for sg in segs]
+    parent = list(range(len(segs)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(segs)):
+        ax0, ay0, ax1, ay1 = boxes[i]
+        for j in range(i + 1, len(segs)):
+            bx0, by0, bx1, by1 = boxes[j]
+            if ax0 - tol <= bx1 and bx0 - tol <= ax1 and ay0 - tol <= by1 and by0 - tol <= ay1:
+                parent[find(i)] = find(j)
+    groups = {}
+    for i, sg in enumerate(segs):
+        groups.setdefault(find(i), []).append(sg)
+    return list(groups.values())
+
+
+class _Table:
+    def __init__(self, group):
+        self.hs = [s for s in group if s[0] == "h"]
+        self.vs = [s for s in group if s[0] == "v"]
+        self.xs = _cluster([s[1] for s in self.vs])
+        self.ys = sorted(_cluster([s[1] for s in self.hs]), reverse=True)     # 上から下
+        self.ncol, self.nrow = len(self.xs) - 1, len(self.ys) - 1
+        self.merged = 0
+        self._join = list(range(self.ncol * self.nrow))
+        if self.ncol >= 1 and self.nrow >= 1:
+            self._find_merges()
+
+    def ok(self):
+        return self.ncol >= 2 and self.nrow >= 2
+
+    def bbox(self):
+        return self.xs[0], self.ys[-1], self.xs[-1], self.ys[0]
+
+    def _root(self, i):
+        while self._join[i] != i:
+            self._join[i] = self._join[self._join[i]]
+            i = self._join[i]
+        return i
+
+    def _union(self, a, b):
+        ra, rb = self._root(a), self._root(b)
+        if ra != rb:
+            self._join[max(ra, rb)] = min(ra, rb)       # 左上を代表にする
+            self.merged += 1
+
+    def _covered(self, kind, pos, lo, hi):
+        """その位置の罫線が、区間 [lo, hi] の 8 割以上を覆っているか。"""
+        got = 0.0
+        for k, c, a, b in (self.vs if kind == "v" else self.hs):
+            if abs(c - pos) <= 2.5:
+                got += max(0.0, min(b, hi) - max(a, lo))
+        return got >= (hi - lo) * 0.8
+
+    def _find_merges(self):
+        for r in range(self.nrow):
+            top, bot = self.ys[r], self.ys[r + 1]
+            for c in range(1, self.ncol):                          # 行 r の、内側の縦の罫線
+                if not self._covered("v", self.xs[c], bot, top):
+                    self._union(r * self.ncol + c - 1, r * self.ncol + c)
+        for c in range(self.ncol):
+            left, right = self.xs[c], self.xs[c + 1]
+            for r in range(1, self.nrow):                          # 列 c の、内側の横の罫線
+                if not self._covered("h", self.ys[r], left, right):
+                    self._union((r - 1) * self.ncol + c, r * self.ncol + c)
+
+    def contains(self, ln):
+        x0, y0, x1, y1 = self.bbox()
+        cx, cy = (ln.x0 + ln.x1) / 2, (ln.y0 + ln.y1) / 2
+        return x0 - 2 <= cx <= x1 + 2 and y0 - 2 <= cy <= y1 + 2
+
+    def cell_at(self, cx, cy):
+        c = min(max(bisect.bisect_right(self.xs, cx) - 1, 0), self.ncol - 1)
+        r = min(max(sum(1 for y in self.ys[1:] if cy < y), 0), self.nrow - 1)    # 下へ数える
+        return self._root(r * self.ncol + c)
+
+    def markdown(self, lines):
+        # 行ではなく 1 文字ずつの位置でマスに入れる。pdfminer は、縦に並んだ 1 文字のマス（○ ×）を
+        # 縦書きの 1 行にまとめてしまうことがあり、行のまま扱うと、別のマスの文字が混ざる。
+        cells = {}
+        for ln in lines:
+            for ch in ln.chars:
+                cells.setdefault(self.cell_at((ch[1] + ch[3]) / 2, (ch[2] + ch[4]) / 2), []).append(ch)
+        rows = []
+        for r in range(self.nrow):
+            row = []
+            for c in range(self.ncol):
+                i = r * self.ncol + c
+                row.append(_cell_text(_chars_to_lines(cells.get(i, []))) if self._root(i) == i else "")
+            rows.append(row)
+        return md_table(rows)
+
+
+def _chars_to_lines(chars):
+    """1 文字ずつの集まりを、高さの近いものごとの行（左から右）にする。"""
+    rows = []
+    for ch in sorted(chars, key=lambda c: -(c[2] + c[4]) / 2):
+        cy = (ch[2] + ch[4]) / 2
+        if rows and abs(rows[-1]["cy"] - cy) <= max(ch[5], 1) * 0.5:
+            rows[-1]["chars"].append(ch)
+        else:
+            rows.append({"cy": cy, "chars": [ch]})
+    out = []
+    for row in rows:
+        cs = sorted(row["chars"], key=lambda c: c[1])
+        text = cs[0][0]
+        for a, b in zip(cs, cs[1:]):
+            if b[1] - a[3] > max(b[5], 1) * 0.25 and not (_CJK.search(a[0]) and _CJK.search(b[0])):
+                text += " "                      # 英数字の単語の区切り
+            text += b[0]
+        text = text.strip()
+        if text:
+            out.append(_Line(text, max(c[5] for c in cs), cs[0][1], min(c[2] for c in cs), max(c[4] for c in cs), -1))
+    return out
+
+
+def _cell_text(lines):
+    """マスの中の行をつなぐ。すきまが開いた行は改行（<br>）、続く行は 1 つにつなぐ。"""
+    lines = sorted(lines, key=lambda l: (-round(l.y1), l.x0))
+    text, prev = "", None
+    for ln in lines:
+        if prev is None:
+            text = ln.text
+        elif prev.y0 - ln.y1 > ln.size * 0.7:
+            text += "<br>" + ln.text
+        elif abs(prev.y0 - ln.y0) < ln.size * 0.5:       # 同じ高さの行は左から右へ
+            text = _join(text, ln.text)
+        else:
+            text = _join(text, ln.text)
+        prev = ln
+    return text
+
+
+def _apply_tables(lines, segs, result):
+    """罫線のある表を見つけ、表の中の行を 1 つの印（表の Markdown）に置き換える。"""
+    if len(segs) < 4:
+        return lines
+    tables = [t for t in (_Table(g) for g in _components(segs)) if t.ok()]
+    if not tables:
+        return lines
+    out, inside, placed = [], {id(t): [] for t in tables}, set()
+    for ln in lines:
+        owner = next((t for t in tables if t.contains(ln)), None)
+        if owner is None:
+            out.append(ln)
+            continue
+        inside[id(owner)].append(ln)
+        if id(owner) not in placed:            # 表の最初の行がある位置（読む順）に、表を置く
+            placed.add(id(owner))
+            x0, y0, x1, y1 = owner.bbox()
+            out.append(_Line("", 0.0, x0, y0, y1, -1, x1=x1, md=owner))
+    for ln in out:
+        if isinstance(ln.md, _Table):
+            t = ln.md
+            ln.md = t.markdown(inside[id(t)])
+            result.tables = getattr(result, "tables", 0) + 1
+            result.table_merged = getattr(result, "table_merged", 0) + t.merged
     return out
 
 
@@ -93,7 +307,7 @@ def _drop_repeated(pages, heights, result):
 
     counts = Counter()
     for lines, h in zip(pages, heights):
-        for k in {key(ln, h) for ln in lines} - {None}:
+        for k in {key(ln, h) for ln in lines if ln.md is None} - {None}:
             counts[k] += 1
     need = max(3, int(len(pages) * 0.6))
     repeated = {k for k, n in counts.items() if n >= need}
@@ -101,7 +315,7 @@ def _drop_repeated(pages, heights, result):
     for i, (lines, h) in enumerate(zip(pages, heights)):
         keep = []
         for ln in lines:
-            if key(ln, h) in repeated:
+            if ln.md is None and key(ln, h) in repeated:
                 dropped += 1
             else:
                 keep.append(ln)
@@ -167,6 +381,11 @@ def _page_md(lines, body, levels, leading):
         para = ""
 
     for ln in lines:
+        if ln.md is not None:
+            flush()
+            out.append(ln.md)
+            prev = None
+            continue
         level = levels.get(ln.size)
         if level and len(ln.text) <= 80:
             flush()
@@ -199,10 +418,12 @@ def _page_md(lines, body, levels, leading):
 
 def convert(path, kind, sink, result, **options):
     _radicals[0] = 0
+    result.tables = result.table_merged = 0
     laparams = LAParams(detect_vertical=True, boxes_flow=0.5)
-    pages, heights = [], []
+    pages, segs, heights = [], [], []
     for page in extract_pages(path, laparams=laparams):
         pages.append(_lines_of(page))
+        segs.append(_segments(page))
         heights.append(float(page.height) or 1.0)
     if not pages:
         raise ConvertError("ページがありません。")
@@ -223,6 +444,8 @@ def convert(path, kind, sink, result, **options):
 
     if _radicals[0]:
         result.warnings.append("康熙部首（見た目は漢字で、別の文字コード）%d 字を、同じ形の通常の漢字に直しました。" % _radicals[0])
+    # 文字の有無の判定は、表に置き換える前の行で済ませた（文字がすべて表の中の PDF を、画像だけと誤らないため）
+    pages = [_apply_tables(ls, sg, result) for ls, sg in zip(pages, segs)]
     _drop_repeated(pages, heights, result)
     body, levels = _heading_levels(pages)
     if levels is None:
@@ -232,12 +455,18 @@ def convert(path, kind, sink, result, **options):
 
     table_like = []
     for i, ls in enumerate(pages):
+        ls = [ln for ln in ls if ln.md is None]
         short = sum(1 for ln in ls if len(ln.text) <= 8)
         if short >= 12 and short * 2 > len(ls):
             table_like.append(i + 1)
     if table_like:
-        result.warnings.append("表らしい並びがあります（%s ページ）。PDF の表は復元しないので、文字が読む順に並びます。"
+        result.warnings.append("罫線のない表らしい並びがあります（%s ページ）。罫線のない表は復元しないので、文字が読む順に並びます。"
                                % "、".join(str(n) for n in table_like[:15]))
+    if result.tables:
+        msg = "罫線のある表 %d 個を、Markdown の表にしました（1 行目を見出し行として扱っています）。" % result.tables
+        if result.table_merged:
+            msg += "結合したマスが %d か所あり、文字は結合の左上に入れ、残りは空欄です。" % result.table_merged
+        result.warnings.append(msg)
 
     parts = []
     for i, ls in enumerate(pages):

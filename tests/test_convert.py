@@ -312,3 +312,100 @@ def test_PDFで文字の大きさが何種類もばらつくときは見出し�
     r = convert(path)
     assert not any(ln.startswith("#") for ln in r.markdown.splitlines())
     assert any("見出しは作りませんでした" in w for w in r.warnings)
+
+
+# ---------- PDF の罫線のある表 ----------
+
+def make_table_pdf(path, build):
+    """build(c) で自由に描く。日本語のフォントを使う。"""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.pdfgen import canvas
+    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
+    c = canvas.Canvas(path, pagesize=A4)
+    c.setFont("HeiseiKakuGo-W5", 11)
+    build(c)
+    c.showPage()
+    c.save()
+
+
+def grid(c, xs, ys):
+    for y in ys:
+        c.line(xs[0], y, xs[-1], y)
+    for x in xs:
+        c.line(x, ys[0], x, ys[-1])
+
+
+def test_PDFの罫線のある表はMarkdownの表になり_前後の文は読む順に残る(tmp_path):
+    def build(c):
+        c.drawString(60, 790, "表の前の文です。")
+        xs, ys = [60, 200, 340], [760, 730, 700, 670]
+        grid(c, xs, ys)
+        for r, row in enumerate([["区分", "内容"], ["本則", "第1条"], ["細則", "第2条"]]):
+            for k, t in enumerate(row):
+                c.drawString(xs[k] + 6, ys[r] - 20, t)
+        c.drawString(60, 640, "表のあとの文です。")
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    r = convert(path)
+    md = r.markdown
+    assert "| 区分 | 内容 |\n| --- | --- |\n| 本則 | 第1条 |\n| 細則 | 第2条 |" in md
+    assert md.index("表の前の文です。") < md.index("| 区分 |") < md.index("表のあとの文です。")
+    assert any("罫線のある表 1 個" in w for w in r.warnings)
+    assert not any("罫線のない表" in w for w in r.warnings)
+
+
+def test_PDFの結合したマスは左上に文字を入れ_知らせる(tmp_path):
+    def build(c):
+        xs, ys = [60, 200, 340], [760, 730, 700, 670]
+        for y in ys:
+            c.line(xs[0], y, xs[-1], y)
+        c.line(60, 760, 60, 670)
+        c.line(340, 760, 340, 670)
+        c.line(200, 730, 200, 670)         # 1 行目は、中央の縦線が無い＝2 列にまたがる
+        c.drawString(70, 740, "全体の見出し")
+        for k, t in enumerate(["左", "右"]):
+            c.drawString(xs[k] + 6, 710, t)
+            c.drawString(xs[k] + 6, 680, t + "2")
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    r = convert(path)
+    assert "| 全体の見出し |  |" in r.markdown
+    assert "| 左 | 右 |" in r.markdown
+    assert any("結合したマスが 1 か所" in w for w in r.warnings)
+
+
+def test_PDFの1ページの2つの表は別々の表になる_枠が1つだけのものは表にしない(tmp_path):
+    def build(c):
+        grid(c, [60, 160, 260], [780, 750, 720])
+        c.drawString(66, 760, "A1"); c.drawString(166, 760, "B1")
+        c.drawString(66, 730, "A2"); c.drawString(166, 730, "B2")
+        grid(c, [60, 160, 260], [600, 570, 540])
+        c.drawString(66, 580, "C1"); c.drawString(166, 580, "D1")
+        c.drawString(66, 550, "C2"); c.drawString(166, 550, "D2")
+        c.rect(60, 400, 200, 40)                 # 枠 1 つ＝表ではない
+        c.drawString(70, 415, "囲みの中の文")
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    r = convert(path)
+    assert "| A1 | B1 |" in r.markdown and "| C1 | D1 |" in r.markdown
+    assert "罫線のある表 2 個" in " ".join(r.warnings)
+    assert "囲みの中の文" in r.markdown and "| 囲みの中の文" not in r.markdown
+
+
+def test_PDFの表に入れた文字は1字も落ちない(tmp_path):
+    cells = [["項目", "金額(円)"], ["修繕費", "1,234,567"], ["予備費", "0"]]
+
+    def build(c):
+        xs, ys = [60, 200, 340], [760, 730, 700, 670]
+        grid(c, xs, ys)
+        for r, row in enumerate(cells):
+            for k, t in enumerate(row):
+                c.drawString(xs[k] + 6, ys[r] - 20, t)
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    md = convert(path).markdown
+    for row in cells:
+        for t in row:
+            assert t.replace("|", "\\|") in md
