@@ -51,11 +51,26 @@ class ImageSink:
         self.images[name] = data
         return name
 
+    def add_file(self, data, filename):
+        """メールの添付など、原本のまま取り出すファイル。画像とは別のフォルダー（…_attachments）へ。同名は (2) を付ける。"""
+        folder = self.folder[:-len("_images")] + "_attachments"
+        stem, dot, ext = filename.rpartition(".")
+        if not dot:
+            stem, ext = filename, ""
+        name, n = filename, 1
+        while "%s/%s" % (folder, name) in self.images:
+            n += 1
+            name = "%s (%d)%s" % (stem, n, "." + ext if ext else "")
+        rel = "%s/%s" % (folder, name)
+        self.images[rel] = data
+        return rel
+
 
 # 拡張子 → 変換の関数名（読み込みは遅らせる。使わない形式の部品を読まないため）
 _KINDS = {
     ".html": "html", ".htm": "html", ".xhtml": "html",
     ".mhtml": "mhtml", ".mht": "mhtml",
+    ".eml": "mail",
     ".docx": "docx",
     ".xlsx": "xlsx", ".xlsm": "xlsx",
     ".pptx": "pptx",
@@ -112,6 +127,8 @@ def convert(path, **options):
             import conv_html as m
         elif kind == "mhtml":
             import conv_mhtml as m
+        elif kind == "mail":
+            import conv_mail as m
         elif kind == "docx":
             import conv_docx as m
         elif kind == "xlsx":

@@ -644,3 +644,188 @@ def test_paste_title_and_filename():
     assert r.markdown.count("# 理事会 メモ") == 1            # 同じ見出しは重ねない
     assert conv_paste.safe_filename('理事会: 議事/メモ?.md') == "理事会 議事メモ"
     assert conv_paste.safe_filename("CON") == "貼り付け" and conv_paste.safe_filename("  ..  ") == "貼り付け"
+
+
+# ---- メール（.eml）----
+
+def _mail(**hdr):
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"] = hdr.get("frm", "山田 太郎 <yamada@example.com>")
+    m["To"] = hdr.get("to", "鈴木 花子 <suzuki@example.com>, sato@example.com")
+    if hdr.get("cc"):
+        m["Cc"] = hdr["cc"]
+    m["Subject"] = hdr.get("subject", "会議のお知らせ")
+    m["Date"] = "Mon, 14 Dec 2026 10:00:00 +0900"
+    return m
+
+
+def _save(tmp_path, m, name="メール.eml"):
+    f = tmp_path / name
+    f.write_bytes(m.as_bytes())
+    return str(f)
+
+
+def test_eml_本文と見出し(tmp_path):
+    m = _mail(cc="部長 <boss@example.com>")
+    m.set_content("来週の会議について。\n\n- 日時: 12月20日\n- 場所: 会議室A\n")
+    r = convert(_save(tmp_path, m))
+    md = r.markdown
+    assert md.startswith("# 会議のお知らせ\n")
+    assert "- **差出人**: 山田 太郎 (yamada@example.com)" in md
+    assert "- **宛先**: 鈴木 花子 (suzuki@example.com), sato@example.com" in md
+    assert "- **Cc**: 部長 (boss@example.com)" in md
+    assert "- **日時**: 2026-12-14 10:00:00+09:00" in md
+    assert "---\n\n来週の会議について。" in md and "- 場所: 会議室A" in md
+    assert "添付" not in md and r.images == {}
+
+
+@pytest.mark.parametrize("charset", ["iso-2022-jp", "shift_jis", "euc-jp", "utf-8"])
+def test_eml_日本語の文字コード(tmp_path, charset):
+    m = _mail(subject="表題です")
+    m.set_content("本文です。普通の日本語で、漢字とひらがなとカタカナ（カッコ）。", charset=charset)
+    r = convert(_save(tmp_path, m))
+    assert "普通の日本語で、漢字とひらがなとカタカナ（カッコ）。" in r.markdown and "\ufffd" not in r.markdown
+
+
+def test_eml_機種依存文字(tmp_path):
+    # 「Shift_JIS」と名乗って、実際は CP932 の文字（丸数字・㈱）を送るメールは多い
+    raw = (b"From: a@example.com\nSubject: s\nMIME-Version: 1.0\nContent-Type: text/plain; charset=Shift_JIS\n"
+           b"Content-Transfer-Encoding: 8bit\n\n" + "①②㈱ ～ ―".encode("cp932") + b"\n")
+    r = convert(write(tmp_path, "k.eml", raw))
+    assert "①②㈱" in r.markdown and not r.warnings
+
+
+def test_eml_件名の符号化(tmp_path):
+    from email.header import Header
+    word = Header("【重要】見積のご連絡", "iso-2022-jp").encode()          # =?iso-2022-jp?b?...?=
+    raw = ("From: a@example.com\nTo: b@example.com\nSubject: %s\nMIME-Version: 1.0\n"
+           "Content-Type: text/plain; charset=us-ascii\n\nbody\n" % word).encode("ascii")
+    assert convert(write(tmp_path, "s.eml", raw)).markdown.startswith("# 【重要】見積のご連絡\n")
+
+
+def test_eml_添付は原本を取り出してリンクする(tmp_path):
+    m = _mail()
+    m.set_content("資料を送ります。")
+    m.add_attachment(b"%PDF-1.4 scan", maintype="application", subtype="pdf", filename="見積書 (確定).pdf")
+    m.add_attachment(conftest.png_bytes(), maintype="image", subtype="png", filename="図.png")
+    r = convert(_save(tmp_path, m), stem="メール")
+    assert r.images["メール_attachments/見積書 (確定).pdf"] == b"%PDF-1.4 scan"
+    assert "メール_attachments/図.png" in r.images
+    assert "- **添付ファイル（2 件）**:" in r.markdown
+    assert "[見積書 (確定).pdf](<メール_attachments/見積書 (確定).pdf>)" in r.markdown     # 空白・かっこは <> で囲む
+    assert "[図.png](メール_attachments/図.png)" in r.markdown
+
+
+def test_eml_添付を取り出さない選択(tmp_path):
+    m = _mail(); m.set_content("本文")
+    m.add_attachment(b"x", maintype="application", subtype="pdf", filename="a.pdf")
+    r = convert(_save(tmp_path, m), attachments=False)
+    assert r.images == {} and "a.pdf（1 B。取り出していません）" in r.markdown
+    assert any("設定により取り出していません" in w for w in r.warnings)
+
+
+def test_eml_実行できる形式は取り出さない(tmp_path):
+    m = _mail(); m.set_content("本文")
+    m.add_attachment(b"MZ", maintype="application", subtype="octet-stream", filename="請求書.pdf.exe")
+    m.add_attachment(b"x", maintype="application", subtype="pdf", filename="ok.pdf")
+    r = convert(_save(tmp_path, m), stem="m")
+    assert list(r.images) == ["m_attachments/ok.pdf"]
+    assert "請求書.pdf.exe（2 B。危険な形式のため取り出していません）" in r.markdown
+    assert any("実行できる形式" in w and "請求書.pdf.exe" in w for w in r.warnings)
+
+
+def test_eml_添付の名前の安全(tmp_path):
+    m = _mail(); m.set_content("本文")
+    m.add_attachment(b"1", maintype="application", subtype="pdf", filename="../../evil:name?.pdf")
+    m.add_attachment(b"2", maintype="application", subtype="pdf", filename="a.pdf")
+    m.add_attachment(b"3", maintype="application", subtype="pdf", filename="a.pdf")
+    m.add_attachment(b"4", maintype="application", subtype="pdf", filename="CON.pdf")
+    r = convert(_save(tmp_path, m), stem="m")
+    names = sorted(r.images)
+    assert all(n.startswith("m_attachments/") and n.count("/") == 1 and "\\" not in n and ":" not in n and "?" not in n
+               for n in names), names                              # 保存先のフォルダーの外へ出ない・使えない文字を含まない
+    assert "m_attachments/a.pdf" in names and "m_attachments/a (2).pdf" in names     # 同名は上書きしない
+    assert "m_attachments/_CON.pdf" in names
+
+
+def test_eml_htmlだけのメール_外部画像は書かない(tmp_path):
+    m = _mail()
+    m.set_content("<html><body><h2>お知らせ</h2><p>本文は<b>太字</b>です。</p>"
+                  "<ul><li>一つ目</li><li>二つ目</li></ul>"
+                  "<img src='https://tracker.example.com/p.gif'></body></html>", subtype="html")
+    r = convert(_save(tmp_path, m))
+    assert "## お知らせ" in r.markdown and "**太字**" in r.markdown and "- 一つ目" in r.markdown
+    assert "tracker.example.com" not in r.markdown
+    assert any("外部の画像 1 点は、取りに行かず" in w for w in r.warnings)
+    assert any("HTML 版を変換" in w for w in r.warnings)
+
+
+def test_eml_本文中の画像は書き出す(tmp_path):
+    m = _mail()
+    m.set_content("<html><body><p>図です</p><img src='cid:fig1'></body></html>", subtype="html")
+    m.add_related(conftest.png_bytes(), maintype="image", subtype="png", cid="<fig1>", filename="fig.png")
+    r = convert(_save(tmp_path, m), stem="m")
+    assert any(k.startswith("m_images/") for k in r.images)
+    assert "m_attachments" not in r.markdown and "添付" not in r.markdown    # 本文の画像は、添付一覧に重ねない
+    assert "data:image" not in r.markdown
+
+
+def test_eml_テキスト版を優先_htmlの表は注意(tmp_path):
+    m = _mail()
+    m.set_content("テキスト版の本文です。")
+    m.add_alternative("<html><body><table><tr><td>A</td></tr></table><p>HTML 版</p></body></html>", subtype="html")
+    r = convert(_save(tmp_path, m))
+    assert "テキスト版の本文です。" in r.markdown and "HTML 版" not in r.markdown
+    assert any("HTML 版にある表・画像は反映していません" in w for w in r.warnings)
+
+
+def test_eml_テキスト版が空ならhtml版(tmp_path):
+    m = _mail()
+    m.set_content("  \n")
+    m.add_alternative("<html><body><p>HTML 版だけに本文があります</p></body></html>", subtype="html")
+    assert "HTML 版だけに本文があります" in convert(_save(tmp_path, m)).markdown
+
+
+def test_eml_転送されたメールは添付として取り出す(tmp_path):
+    inner = _mail(subject="元のメール"); inner.set_content("元の本文")
+    m = _mail(); m.set_content("転送します。")
+    m.add_attachment(inner)
+    r = convert(_save(tmp_path, m), stem="m")
+    assert "m_attachments/元のメール.eml" in r.images
+    from email import message_from_bytes, policy
+    back = message_from_bytes(r.images["m_attachments/元のメール.eml"], policy=policy.default)
+    assert back["Subject"] == "元のメール" and "元の本文" in back.get_content()     # 取り出した原本が、メールとして読める
+
+
+def test_eml_箇条書きの記号をそろえる(tmp_path):
+    m = _mail(); m.set_content("・一つ目\n・二つ目\n")
+    r = convert(_save(tmp_path, m), bullets=True)
+    assert "- 一つ目\n- 二つ目" in r.markdown.replace("  \n", "\n") and any("箇条書きの記号 2 行" in w for w in r.warnings)
+
+
+def test_eml_添付だけのメールは成功(tmp_path):
+    m = _mail(); m.set_content("")
+    m.add_attachment(b"x", maintype="application", subtype="pdf", filename="a.pdf")
+    r = convert(_save(tmp_path, m))
+    assert any("添付ファイルだけのメール" in w for w in r.warnings)
+
+
+def test_eml_メールではないファイルは断る(tmp_path):
+    with pytest.raises(ConvertError):
+        convert(write(tmp_path, "x.eml", "ただのテキストです。\nメールではありません。\n"))
+
+
+def test_eml_暗号化は断る(tmp_path):
+    raw = (b"From: a@example.com\nSubject: s\nMIME-Version: 1.0\n"
+           b"Content-Type: application/pkcs7-mime; smime-type=enveloped-data\n"
+           b"Content-Transfer-Encoding: base64\n\nAAAA\n")
+    with pytest.raises(ConvertError) as e:
+        convert(write(tmp_path, "enc.eml", raw))
+    assert "暗号化" in str(e.value)
+
+
+def test_eml_テキストの改行を保つ(tmp_path):
+    m = _mail(); m.set_content("田中様\nお世話になっております。\n\n山田 太郎\n株式会社サンプル\n")
+    md = convert(_save(tmp_path, m)).markdown
+    assert "田中様  \nお世話になっております。\n\n山田 太郎  \n株式会社サンプル" in md     # 段落の最後の行には付けない

@@ -53,6 +53,16 @@ h["Content-Location"] = "https://example.com/news/kiyaku.html"; m.attach(h)
 im = MIMEImage(conftest.png_bytes(), "png"); im["Content-Location"] = "https://example.com/news/p.png"; m.attach(im)
 with open(os.path.join(d, "規約の改正.mhtml"), "wb") as f:
     f.write(m.as_bytes())
+# 添付つきのメール（スキャン PDF の原本を、リンクで残す）
+from email.message import EmailMessage
+mm = EmailMessage()
+mm["From"] = "山田 太郎 <yamada@example.com>"; mm["To"] = "鈴木 花子 <suzuki@example.com>"
+mm["Subject"] = "12月の定例会議について"; mm["Date"] = "Mon, 14 Dec 2026 10:00:00 +0900"
+mm.set_content("お疲れ様です。山田です。\n日程を以下にまとめました。\n\n・12/20 10:00 会議室A\n・12/27 14:00 オンライン\n\n資料は添付のとおりです。\n\n山田 太郎\n株式会社サンプル\n")
+with open(os.path.join(d, "スキャン.pdf"), "rb") as f:
+    mm.add_attachment(f.read(), maintype="application", subtype="pdf", filename="議事録（スキャン）.pdf")
+with open(os.path.join(d, "定例会議のお知らせ.eml"), "wb") as f:
+    f.write(mm.as_bytes())
 # 旧 Office（LibreOffice Portable があるときだけ）
 import conv_legacy, subprocess, tempfile   # noqa: E402
 so = conv_legacy.find_soffice()

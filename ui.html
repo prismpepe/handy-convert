@@ -106,6 +106,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
       <div class="line"><span>同じ名前があるとき</span>
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
+      <label title="メール（.eml）の添付ファイルを、原本のまま「…_attachments」フォルダーへ取り出し、Markdown からリンクします。Markdown には変換しません。実行できる形式（.exe など）は取り出しません"><input type="checkbox" id="attachments" checked> メールの添付ファイルを取り出す</label>
       <label title="HTML の main / article の本文だけにします（メニュー・フッターなどを省きたいとき）"><input type="checkbox" id="mainOnly"> HTML は本文だけにする</label>
     </fieldset>
     <div id="prog"><div id="progbar"></div></div>
@@ -114,7 +115,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   <div id="right">
     <div id="welcome">
       <h2>使い方</h2>
-      <ol><li>左の枠に、文書（HTML・Word・Excel・PowerPoint・PDF など）をドロップします。</li><li>保存先を選び、「変換する」を押します。</li><li>変換した文書を左の一覧から選ぶと、ここに結果と<b>注意</b>が出ます。</li></ol>
+      <ol><li>左の枠に、文書（HTML・Word・Excel・PowerPoint・PDF・メールなど）をドロップします。</li><li>保存先を選び、「変換する」を押します。</li><li>変換した文書を左の一覧から選ぶと、ここに結果と<b>注意</b>が出ます。</li></ol>
       <p>変換で落としたもの・推測したものは、<b>注意</b>として必ず知らせます。見出しや表を PDF から作るときは、推測が入ります。元の文書と見比べてください。</p>
       <p>画像だけのスキャン PDF は、そのままでは変換できません。OCR で文字を埋め込んだ PDF にしてから開いてください。</p>
     </div>
@@ -155,7 +156,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
 <div id="status"></div>
 <dialog id="dlgAbout">
   <h2 style="margin-top:0" id="aboutTitle"></h2>
-  <p>HTML・Word・Excel・PowerPoint・PDF などの文書を、Markdown に変換します。</p>
+  <p>HTML・Word・Excel・PowerPoint・PDF・メールなどの文書を、Markdown に変換します。</p>
   <label style="display:flex;align-items:center;gap:6px;margin:6px 0 2px" title="起動・終了・エラーなどの動作だけを記録します。文書の中身や、貼り付けた内容は書きません。"><input type="checkbox" id="logOn"> 動作の記録（ログ）を残す</label>
   <p id="aboutLog" style="font-size:13px;color:var(--muted);margin:0 0 6px"></p>
   <details><summary>使っている部品とライセンス</summary><pre id="notices"></pre></details>
@@ -235,7 +236,7 @@ async function showDetail() {
   if (!it) return;
   $('detail').style.display = 'flex';
   $('rtitle').textContent = it.name;
-  $('outpath').textContent = it.out ? '→ ' + it.out + (it.images ? '（画像 ' + it.images + ' 点を、同じ場所の「…_images」へ保存）' : '') : '';
+  $('outpath').textContent = it.out ? '→ ' + it.out + (it.images ? '（画像 ' + it.images + ' 点を、同じ場所の「…_images」へ保存）' : '') + (it.files ? '（添付 ' + it.files + ' 件を、同じ場所の「…_attachments」へ保存）' : '') : '';
   const notes = $('notes'); notes.textContent = '';
   if (it.status === 'ng') {
     const d = document.createElement('div'); d.className = 'note err';
@@ -264,12 +265,12 @@ async function showDetail() {
 
 function outOptions() {
   const mode = document.querySelector('input[name=out]:checked').value;
-  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked };
+  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked };
 }
 
 async function savePrefs() {
   const o = outOptions();
-  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets });
+  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments });
 }
 
 $('btnPick').onclick = async () => addResult(await api.pick_files());
@@ -278,7 +279,7 @@ $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
 };
-for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets')) el.onchange = savePrefs;
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments')) el.onchange = savePrefs;
 
 $('btnGo').onclick = async () => {
   const o = outOptions();
@@ -339,6 +340,7 @@ window.addEventListener('pywebviewready', async () => {
   if (prefs.exists) $('exists').value = prefs.exists;
   $('mainOnly').checked = !!prefs.main_only;
   $('bullets').checked = prefs.bullets !== false;
+  $('attachments').checked = prefs.attachments !== false;
   $('pasteAuto').checked = prefs.paste_autocopy === true;
   $('pasteBullets').checked = prefs.paste_bullets !== false;
   await refresh();

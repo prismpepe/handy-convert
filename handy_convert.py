@@ -34,7 +34,7 @@ settings = runtime.Settings(APP_DIR)
 applog.configure(os.path.join(os.path.dirname(settings.path()), "HandyConvert.log"), True)
 _PREFS_LOCK = threading.Lock()
 
-KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint", "pdf": "PDF",
+KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint", "pdf": "PDF",
               "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト"}
 
 
@@ -183,7 +183,7 @@ class Api:
                 if os.path.normcase(os.path.abspath(p)) in have:
                     continue
                 self._items.append({"path": p, "name": os.path.basename(p), "kind": KIND_LABEL.get(kind_of(p), ""),
-                                    "status": "wait", "message": "", "out": "", "warnings": [], "images": 0,
+                                    "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0,
                                     "chars": 0, "ocr": False})
                 added += 1
             return {"added": added, "skipped": [{"path": p, "reason": r} for p, r in found["skipped"]],
@@ -209,7 +209,7 @@ class Api:
         return self._thread is not None and self._thread.is_alive()
 
     def start(self, options):
-        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only・bullets。"""
+        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only・bullets・attachments。"""
         with self._lock:
             if self._running():
                 return {"error": "変換中です。"}
@@ -219,14 +219,15 @@ class Api:
             opt = {"out_dir": str((options or {}).get("out_dir") or ""),
                    "exists": (options or {}).get("exists") if (options or {}).get("exists") in ("rename", "overwrite", "skip") else "rename",
                    "main_only": bool((options or {}).get("main_only")),
-                   "bullets": (options or {}).get("bullets") is not False}
+                   "bullets": (options or {}).get("bullets") is not False,
+                   "attachments": (options or {}).get("attachments") is not False}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
                 except OSError as e:
                     return {"error": "保存先のフォルダーを作れませんでした: %s" % e}
             for i in todo:
-                self._items[i].update(status="wait", message="", out="", warnings=[], images=0, chars=0, ocr=False)
+                self._items[i].update(status="wait", message="", out="", warnings=[], images=0, files=0, chars=0, ocr=False)
                 self._md.pop(i, None)
             self._cancel = False
             self._thread = threading.Thread(target=self._work, args=(todo, opt), daemon=True)
@@ -266,7 +267,7 @@ class Api:
             return
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
         try:
-            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"])
+            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
@@ -279,7 +280,8 @@ class Api:
             return
         with self._lock:
             self._md[i] = r.markdown
-        self._set(i, status="ok", out=out, warnings=list(r.warnings), images=len(r.images), chars=len(r.markdown))
+        files = sum(1 for k in r.images if "_attachments/" in k)      # メールの添付（原本）。画像とは数えない
+        self._set(i, status="ok", out=out, warnings=list(r.warnings), images=len(r.images) - files, files=files, chars=len(r.markdown))
 
     def poll(self):
         with self._lock:

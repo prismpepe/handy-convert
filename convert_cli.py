@@ -15,7 +15,8 @@ from converter import ConvertError, convert, SUPPORTED
 def free_stem(out_dir, stem):
     """同名の出力（.md と、画像のフォルダー）が無い名前を返す。あれば「名前 (2)」「名前 (3)」…。"""
     n, name = 1, stem
-    while os.path.exists(os.path.join(out_dir, name + ".md")) or os.path.exists(os.path.join(out_dir, name + "_images")):
+    while os.path.exists(os.path.join(out_dir, name + ".md")) or os.path.exists(os.path.join(out_dir, name + "_images")) \
+            or os.path.exists(os.path.join(out_dir, name + "_attachments")):
         n += 1
         name = "%s (%d)" % (stem, n)
     return name
@@ -46,13 +47,14 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="同名の出力を上書きする")
     ap.add_argument("--main-only", action="store_true", help="HTML は main / article の本文だけにする")
     ap.add_argument("--bullets", action="store_true", help="Markdown / テキストの箇条書きの記号（* + ・ • ●）を - にそろえる")
+    ap.add_argument("--no-attachments", action="store_true", help="メール（.eml）の添付ファイルを取り出さない（既定は取り出す）")
     args = ap.parse_args(argv)
     failed = 0
     for src in args.files:
         try:
-            r = convert(src, main_only=args.main_only, bullets=args.bullets)
+            r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments)
             out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
-            print("変換しました: %s（画像 %d 点）" % (out, len(r.images)))
+            print("変換しました: %s（画像・添付 %d 点）" % (out, len(r.images)))
             for w in r.warnings:
                 print("  注意: %s" % w)
         except ConvertError as e:

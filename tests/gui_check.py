@@ -71,6 +71,17 @@ def make_samples():
     make_pdf(os.path.join(d, 'scan.pdf'), [[]], image=png)
     with open(os.path.join(d, 'memo.xyz'), 'w') as f:
         f.write('x')
+    # 添付つきのメール（スキャン PDF と、実行形式）
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m['From'] = '山田 太郎 <yamada@example.com>'; m['To'] = 'team@example.com'
+    m['Subject'] = '見積書をお送りします'; m['Date'] = 'Mon, 14 Dec 2026 10:00:00 +0900'
+    m.set_content('お世話になっております。\n見積書を添付します。\n')
+    m.add_attachment(open(os.path.join(d, 'scan.pdf'), 'rb').read(), maintype='application', subtype='pdf', filename='見積書(スキャン).pdf')
+    m.add_attachment(b'MZ', maintype='application', subtype='octet-stream', filename='setup.exe')
+    os.makedirs(os.path.join(work, 'mail'))              # 他の検査の件数に混ざらないよう、別の場所に置く
+    with open(os.path.join(work, 'mail', 'mail.eml'), 'wb') as f:
+        f.write(m.as_bytes())
     return d
 
 
@@ -157,6 +168,34 @@ def run():
     rerun('overwrite', main_only=True)
     check('上書き＋本文だけ: 件数は増えず、nav が消える',
           (len([f for f in os.listdir(out) if f.endswith('.md')]), 'メニュー' in open(os.path.join(out, 'a.md'), encoding='utf-8').read()), (5, False))
+
+    # ---- メール（.eml）: 添付の原本を取り出す／取り出さない ----
+    def mail_run(extract):
+        js("document.getElementById('attachments').checked = %s; null" % ('true' if extract else 'false'))
+        js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); document.getElementById('btnGo').click(); })(); null" % _json.dumps([os.path.join(work, 'mail', 'mail.eml')]))
+        wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60)
+        time.sleep(.5)
+    js("document.getElementById('status').textContent = ''; null")
+    mail_run(True)
+    att = os.path.join(out, 'mail_attachments')
+    check('メール: 添付の原本が取り出され、実行形式は取り出されない',
+          (sorted(os.listdir(att)) if os.path.isdir(att) else None), ['見積書(スキャン).pdf'])
+    md = open(os.path.join(out, 'mail.md'), encoding='utf-8').read()
+    check('メール: Markdown に件名・差出人・添付のリンク・本文が入る',
+          ('# 見積書をお送りします' in md, '山田 太郎 (yamada@example.com)' in md, '[見積書(スキャン).pdf](<mail_attachments/見積書(スキャン).pdf>)' in md, '見積書を添付します。' in md),
+          (True, True, True, True))
+    check('メール: 画面に、種類と添付の件数・実行形式の注意が出る',
+          (js("document.querySelector('#list .row').textContent.includes('メール')"), js("document.getElementById('outpath').textContent.includes('添付 1 件')"),
+           js("document.getElementById('notes').textContent.includes('setup.exe')")), (True, True, True))
+    js("document.getElementById('status').textContent = ''; null")
+    import shutil
+    shutil.rmtree(att)                                   # 前回の取り出し結果を消してから比べる
+    mail_run(False)
+    check('メール: 「取り出す」を外すと、取り出さず、一覧に名前だけ残る',
+          (os.path.isdir(att), '取り出していません' in open(os.path.join(out, 'mail.md'), encoding='utf-8').read()), (False, True))
+    js("document.getElementById('attachments').checked = true; null")
+    js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); })(); null" % _json.dumps([os.path.join(src, 'a.html'), os.path.join(src, 'c.pdf')]))
+    time.sleep(.5)                                       # 次の検査のために、一覧を元の 2 件に戻す
 
     # ---- 項目を外す・一覧を空にする ----
     js("document.querySelector('#list .row .x').click(); null")
