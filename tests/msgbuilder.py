@@ -135,7 +135,7 @@ def props(header, **long_or_time):
 
 
 def make_msg(subject="件名", sender=("山田 太郎", "yamada@example.com"), to=(("鈴木 花子", "suzuki@example.com"),),
-             cc=(), body="本文です。", html=None, attachments=(), codepage=None, filetime=None, msg_class="IPM.Note", ansi=False):
+             cc=(), body="本文です。", html=None, attachments=(), codepage=None, filetime=None, msg_class="IPM.Note", ansi=False, rtf=None):
     t = {}
     items = []
     enc = (lambda s: s.encode("cp932")) if ansi else None
@@ -145,6 +145,8 @@ def make_msg(subject="件名", sender=("山田 太郎", "yamada@example.com"), t
         items.append(S(0x1000, body))
     if html is not None:
         items.append(b(0x1013, html.encode("utf-8")))
+    if rtf is not None:                                # 圧縮なしの RTF（MELA）として入れる
+        items.append(b(0x1009, struct.pack("<III", len(rtf) + 12, len(rtf), 0x414C454D) + b"\x00" * 4 + rtf))
     top = {}
     if codepage:
         top["p3FFD"] = codepage

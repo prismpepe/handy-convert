@@ -775,7 +775,7 @@ def test_eml_テキスト版を優先_htmlの表は注意(tmp_path):
     m = _mail()
     m.set_content("テキスト版の本文です。")
     m.add_alternative("<html><body><table><tr><td>A</td></tr></table><p>HTML 版</p></body></html>", subtype="html")
-    r = convert(_save(tmp_path, m))
+    r = convert(_save(tmp_path, m), mail_html=False)                  # テキスト版を使う設定
     assert "テキスト版の本文です。" in r.markdown and "HTML 版" not in r.markdown
     assert any("HTML 版にある表・画像は反映していません" in w for w in r.warnings)
 
@@ -910,3 +910,35 @@ def test_rtf_圧縮の展開(tmp_path):
     data = struct.pack("<III", len(plain) + 12, len(plain), 0x414C454D) + b"\x00" * 4 + plain          # 圧縮なし（MELA）
     assert conv_msg.decompress_rtf(data) == plain
     assert conv_msg.decompress_rtf(b"short") is None
+
+
+def test_eml_書式つき本文を既定で使う(tmp_path):
+    m = _mail(); m.set_content("テキスト版です。")
+    m.add_alternative("<html><body><p>HTML 版の<b>太字</b>と<a href='https://example.com/'>リンク</a></p>"
+                      "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></body></html>", subtype="html")
+    r = convert(_save(tmp_path, m))
+    assert "**太字**" in r.markdown and "[リンク](https://example.com/)" in r.markdown and "| A | B |" in r.markdown
+    assert "テキスト版です。" not in r.markdown and r.warnings == []
+
+
+def test_msg_書式つき本文を取り出して使う(tmp_path):
+    def esc(t):
+        return "".join("\\'%02x" % b for b in t.encode("cp932"))
+    rtf = (b"{\\rtf1\\ansi\\ansicpg932\\fromhtml1 \\deff0{\\fonttbl{\\f0 MS PGothic;}}{\\*\\generator Test;}"
+           b"\\htmlrtf {\\htmlrtf0 {\\*\\htmltag64 <html><body>}{\\*\\htmltag96 <p>}"
+           + esc("こんにちは").encode() + b"{\\*\\htmltag84 <b>}\\htmlrtf {\\b \\htmlrtf0 " + esc("太字").encode()
+           + b"\\htmlrtf }\\htmlrtf0 {\\*\\htmltag92 </b>}\\u-10179?\\u-8704?"           # U+1F600
+           b"{\\*\\htmltag104 </p>}{\\*\\htmltag64 <table><tr><td>}A{\\*\\htmltag64 </td><td>}B{\\*\\htmltag64 </td></tr></table>}"
+           b"{\\*\\htmltag64 </body></html>}}")
+    r = convert(_msg(tmp_path, body="テキスト版です。", rtf=rtf))
+    md = r.markdown
+    assert "こんにちは**太字**\U0001F600" in md and "| A | B |" in md        # 日本語・太字・絵文字（2 つの \\u）・表
+    assert "MS PGothic" not in md and "Test;" not in md and "テキスト版です。" not in md and r.warnings == []
+    t = convert(_msg(tmp_path, body="テキスト版です。", rtf=rtf), mail_html=False)
+    assert "テキスト版です。" in t.markdown and "**太字**" not in t.markdown
+    assert any("HTML 版にある表・画像は反映していません" in w for w in t.warnings)
+
+
+def test_msg_書式のないrtfは_html版なし(tmp_path):
+    import conv_msg
+    assert conv_msg.extract_html(b"{\\rtf1\\ansi plain only}") is None

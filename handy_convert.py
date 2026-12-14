@@ -209,7 +209,7 @@ class Api:
         return self._thread is not None and self._thread.is_alive()
 
     def start(self, options):
-        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only・bullets・attachments。"""
+        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only・bullets・attachments・mail_html。"""
         with self._lock:
             if self._running():
                 return {"error": "変換中です。"}
@@ -220,7 +220,8 @@ class Api:
                    "exists": (options or {}).get("exists") if (options or {}).get("exists") in ("rename", "overwrite", "skip") else "rename",
                    "main_only": bool((options or {}).get("main_only")),
                    "bullets": (options or {}).get("bullets") is not False,
-                   "attachments": (options or {}).get("attachments") is not False}
+                   "attachments": (options or {}).get("attachments") is not False,
+                   "mail_html": (options or {}).get("mail_html") is not False}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
@@ -267,7 +268,7 @@ class Api:
             return
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
         try:
-            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"])
+            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)

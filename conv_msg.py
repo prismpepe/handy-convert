@@ -211,6 +211,95 @@ def decompress_rtf(data):
     return bytes(out) if len(out) == raw else None
 
 
+_SKIP_GROUPS = (b"fonttbl", b"colortbl", b"stylesheet", b"info", b"listtable", b"listoverridetable", b"revtbl",
+                b"rsidtbl", b"latentstyles", b"filetbl", b"generator", b"themedata", b"colorschememapping", b"datastore")
+_WORD = re.compile(rb"\\([a-zA-Z]+)(-?\d+)? ?")
+
+
+def extract_html(rtf):
+    """Outlook が RTF に包んだ HTML（\\fromhtml、MS-OXRTFEX）を取り出す。包んでいなければ None。
+    HTML のタグは {\\*\\htmltag… } の中に、本文の文字は外に入っている。\\htmlrtf … \\htmlrtf0 の間は、RTF のためだけの文字なので読み飛ばす。"""
+    if b"\\fromhtml" not in rtf[:4096]:
+        return None
+    m = re.search(rb"\\ansicpg(\d+)", rtf[:4096])
+    enc = _codepage_name(int(m.group(1))) if m else "cp1252"
+    out, buf = [], bytearray()          # buf: 続いている ANSI のバイト（複数バイトの文字を壊さないよう、まとめて読む）
+
+    def flush():
+        if buf:
+            try:
+                out.append(bytes(buf).decode(enc or "cp1252"))
+            except (LookupError, UnicodeDecodeError):
+                out.append(bytes(buf).decode("cp1252", errors="replace"))
+            buf.clear()
+
+    stack, htmlrtf, skip, intag, uc, pending = [], False, False, False, 1, 0
+    i, n = 0, len(rtf)
+    while i < n:
+        c = rtf[i:i + 1]
+        allowed = not skip and (intag or not htmlrtf)
+        if c == b"{":
+            stack.append((htmlrtf, skip, intag, uc)); i += 1
+            g = re.match(rb"\\\*\\([a-zA-Z]+)", rtf[i:i + 40])
+            if g:
+                if g.group(1).startswith(b"htmltag"):
+                    intag = True
+                else:
+                    skip = True                          # mhtmltag など、HTML に使わない読み飛ばしてよい部分
+            else:
+                g = re.match(rb"\\([a-zA-Z]+)", rtf[i:i + 40])
+                if g and g.group(1) in _SKIP_GROUPS:
+                    skip = True
+        elif c == b"}":
+            if stack:
+                htmlrtf, skip, intag, uc = stack.pop()
+            i += 1
+        elif c == b"\\":
+            nxt = rtf[i + 1:i + 2]
+            if nxt == b"'":
+                if allowed:
+                    if pending:
+                        pending -= 1
+                    else:
+                        try:
+                            buf.append(int(rtf[i + 2:i + 4], 16))
+                        except ValueError:
+                            pass
+                i += 4
+            elif nxt and nxt.isalpha():
+                w = _WORD.match(rtf, i)
+                word, num = w.group(1), w.group(2)
+                i = w.end()
+                if word == b"htmlrtf":
+                    htmlrtf = num != b"0"
+                elif word == b"uc":
+                    uc = int(num or 1)
+                elif word == b"u" and allowed:
+                    flush()
+                    code = int(num) & 0xFFFF
+                    out.append(chr(code))
+                    pending = uc
+                elif word == b"par" and allowed and not intag:
+                    flush(); out.append("\r\n")
+                elif word == b"tab" and allowed and not intag:
+                    flush(); out.append("\t")
+            else:
+                if nxt in (b"{", b"}", b"\\") and allowed:
+                    buf += nxt
+                i += 2
+        else:
+            if c not in (b"\r", b"\n") and allowed:
+                if pending:
+                    pending -= 1
+                else:
+                    buf += c
+            i += 1
+    flush()
+    html = "".join(out)
+    html = html.encode("utf-16-le", "surrogatepass").decode("utf-16-le", errors="replace")   # 絵文字などは、\\u が 2 つ並ぶ（サロゲートペア）ので結合する
+    return html if "<" in html else None
+
+
 def read_msg(path, result, Mail, Att, decode_bytes):
     import olefile
     try:
@@ -250,11 +339,11 @@ def read_msg(path, result, Mail, Att, decode_bytes):
         rtf = msg._bytes("", P_RTF)
         if (not (m.plain or "").strip() and not (m.html or "").strip()) and rtf:
             result.warnings.append("本文は RTF 形式だけで、テキスト版・HTML 版がありません。このアプリは RTF の本文を読めないため、本文は空です。")
-        elif m.html is None and rtf and (m.plain or "").strip():
-            raw = decompress_rtf(rtf)                    # Outlook の書式つき本文（HTML を RTF に包んだもの）に、表・画像があるかを調べる
-            low = (raw or b"").lower()
-            if b"<table" in low or b"<img" in low:
-                result.warnings.append("テキスト版の本文を使いました。Outlook の書式つき本文（RTF）にある表・画像は反映していません。")
+        elif m.html is None and rtf:
+            raw = decompress_rtf(rtf)                    # Outlook は、書式つきの本文（HTML）を、圧縮した RTF の中に包んで持つ
+            html = extract_html(raw) if raw else None
+            if html:
+                m.html = html
         m.atts = msg._attachments(Att)
 
         cls = msg._text("", P_CLASS) or ""

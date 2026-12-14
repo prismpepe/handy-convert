@@ -48,11 +48,12 @@ def main(argv=None):
     ap.add_argument("--main-only", action="store_true", help="HTML は main / article の本文だけにする")
     ap.add_argument("--bullets", action="store_true", help="Markdown / テキストの箇条書きの記号（* + ・ • ●）を - にそろえる")
     ap.add_argument("--no-attachments", action="store_true", help="メール（.eml）の添付ファイルを取り出さない（既定は取り出す）")
+    ap.add_argument("--mail-text", action="store_true", help="メール（.eml / .msg）は、書式つき（HTML）ではなく、テキスト版の本文を使う")
     args = ap.parse_args(argv)
     failed = 0
     for src in args.files:
         try:
-            r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments)
+            r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments, mail_html=not args.mail_text)
             out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
             print("変換しました: %s（画像・添付 %d 点）" % (out, len(r.images)))
             for w in r.warnings:

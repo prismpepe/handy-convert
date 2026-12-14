@@ -107,6 +107,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
       <label title="メール（.eml）の添付ファイルを、原本のまま「…_attachments」フォルダーへ取り出し、Markdown からリンクします。Markdown には変換しません。実行できる形式（.exe など）は取り出しません"><input type="checkbox" id="attachments" checked> メールの添付ファイルを取り出す</label>
+      <label title="メール（.eml / .msg）に、書式つき（HTML）の本文があるとき、それを Markdown にします（太字・表・リンクが生きます）。外すと、テキスト版の本文を使います"><input type="checkbox" id="mailHtml" checked> メールは、書式つき（HTML）の本文を使う</label>
       <label title="HTML の main / article の本文だけにします（メニュー・フッターなどを省きたいとき）"><input type="checkbox" id="mainOnly"> HTML は本文だけにする</label>
     </fieldset>
     <div id="prog"><div id="progbar"></div></div>
@@ -265,12 +266,12 @@ async function showDetail() {
 
 function outOptions() {
   const mode = document.querySelector('input[name=out]:checked').value;
-  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked };
+  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked, mail_html: $('mailHtml').checked };
 }
 
 async function savePrefs() {
   const o = outOptions();
-  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments });
+  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html });
 }
 
 $('btnPick').onclick = async () => addResult(await api.pick_files());
@@ -279,7 +280,7 @@ $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
 };
-for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments')) el.onchange = savePrefs;
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml')) el.onchange = savePrefs;
 
 $('btnGo').onclick = async () => {
   const o = outOptions();
@@ -341,6 +342,7 @@ window.addEventListener('pywebviewready', async () => {
   $('mainOnly').checked = !!prefs.main_only;
   $('bullets').checked = prefs.bullets !== false;
   $('attachments').checked = prefs.attachments !== false;
+  $('mailHtml').checked = prefs.mail_html !== false;
   $('pasteAuto').checked = prefs.paste_autocopy === true;
   $('pasteBullets').checked = prefs.paste_bullets !== false;
   await refresh();

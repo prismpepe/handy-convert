@@ -207,6 +207,7 @@ def run():
     check('メール(.msg): 件名・差出人・添付・本文が Markdown に入り、画面に「メール」と出る',
           ('# 日程の調整' in md2, '山田 太郎 (yamada@example.com)' in md2, '候補日.xlsx' in md2, 'ご都合をお知らせください。' in md2,
            js("document.querySelector('#list .row').textContent.includes('メール')")), (True,) * 5)
+    check('メール: 「書式つき（HTML）の本文を使う」は、既定でオン', js("document.getElementById('mailHtml').checked"), True)
     js("document.getElementById('attachments').checked = true; null")
     js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); })(); null" % _json.dumps([os.path.join(src, 'a.html'), os.path.join(src, 'c.pdf')]))
     time.sleep(.5)                                       # 次の検査のために、一覧を元の 2 件に戻す

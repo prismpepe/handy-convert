@@ -237,7 +237,9 @@ def _read_eml(path, result):
 def _render(m, sink, result, options):
     """_Mail を Markdown にする。本文はテキスト版を優先（空のときだけ HTML）。添付は原本を取り出してリンクする。"""
     ptext = (m.plain or "")
-    use_html = m.html is not None and not ptext.strip()
+    has_html = bool((m.html or "").strip())
+    # 書式つき（HTML）の本文を使うかどうか。既定は使う（options["mail_html"]）。テキスト版が空のときは、どちらにせよ HTML を使う
+    use_html = has_html and (options.get("mail_html", True) is not False or not ptext.strip())
 
     cid_map = {a.cid: a for a in m.atts if a.cid and a.data}
     embedded = set()
@@ -258,7 +260,8 @@ def _render(m, sink, result, options):
         if remote:
             result.warnings.append("外部の画像 %d 点は、取りに行かず、書きませんでした（メールの開封を知らせる仕掛けに使われることがあるため）。" % remote)
         body = html_to_markdown(str(soup), sink, result, base_note=False)
-        result.warnings.append("テキスト版の本文が空だったため、HTML 版を変換しました。")
+        if not ptext.strip():
+            result.warnings.append("テキスト版の本文が空だったため、HTML 版を変換しました。")
     else:
         body = ptext
         if options.get("bullets"):
@@ -266,7 +269,7 @@ def _render(m, sink, result, options):
             if n:
                 result.warnings.append("箇条書きの記号 %d 行を「-」にそろえました（* + ・ • ● を置き換え）。" % n)
         body = _keep_line_breaks(body)
-        if m.html is not None and m.plain is not None:
+        if has_html and m.plain is not None:
             low = m.html.lower()
             if "<table" in low or "<img" in low:
                 result.warnings.append("テキスト版の本文を使いました。HTML 版にある表・画像は反映していません（必要なら、HTML 版を保存して変換してください）。")
