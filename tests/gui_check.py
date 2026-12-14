@@ -216,6 +216,13 @@ def run():
     wait("document.getElementById('pasteInfo').textContent.includes('コピーしました')", 15)
     check('貼り付け: 自動コピーを選んだときだけコピーする', js("document.getElementById('pasteInfo').textContent.includes('クリップボードにコピーしました')"), True)
     js("(() => { const c = document.getElementById('pasteAuto'); c.checked = false; c.dispatchEvent(new Event('change')); })(); null")
+    js("document.getElementById('pasteTitle').value = '消える表題'; document.getElementById('btnPasteClear').click(); null")
+    check('貼り付け: 「クリア」で結果・表題が空になり、ボタンも押せなくなる（設定は残る）',
+          (js("document.getElementById('pasteOut').value"), js("document.getElementById('pasteTitle').value"),
+           js("document.getElementById('btnPasteCopy').disabled && document.getElementById('btnPasteSave').disabled"),
+           js("document.getElementById('pasteBullets').checked")), ('', '', True, True))
+    js(PASTE_HTML); wait("document.getElementById('pasteOut').value.length > 0", 15)
+    check('貼り付け: クリア後にもう一度貼り付けられる', js("document.getElementById('pasteOut').value.startsWith('## 手順')"), True)
     js("document.getElementById('tabFiles').click(); null")
 
     # ---- このアプリについて ----

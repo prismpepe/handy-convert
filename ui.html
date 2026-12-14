@@ -146,7 +146,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   </div>
   <div id="pright">
     <div id="rhead"><span class="title"></span>
-      <button id="btnPasteCopy" disabled>Markdown をコピー</button><button id="btnPasteSave" disabled>ファイルに保存...</button><button id="btnPasteOpen" disabled title="保存したファイルを、関連付けたアプリ（Editor など）で開きます">Markdown を開く</button><button id="btnPasteReveal" disabled>場所を開く</button></div>
+      <button id="btnPasteCopy" disabled>Markdown をコピー</button><button id="btnPasteSave" disabled>ファイルに保存...</button><button id="btnPasteOpen" disabled title="保存したファイルを、関連付けたアプリ（Editor など）で開きます">Markdown を開く</button><button id="btnPasteReveal" disabled>場所を開く</button><button id="btnPasteClear" title="結果・表題・ファイル名を空にして、次の貼り付けに備えます（クリップボードには触れません）">クリア</button></div>
     <div id="pasteInfo">貼り付けると、ここに整えた Markdown が出ます。</div>
     <div id="pasteNotes"></div>
     <textarea id="pasteOut" readonly spellcheck="false"></textarea>
@@ -381,6 +381,16 @@ $('pasteBullets').onchange = async () => { await api.set_prefs({ paste_bullets: 
 $('pasteAuto').onchange = async () => { await api.set_prefs({ paste_autocopy: $('pasteAuto').checked }); };
 let titleTimer = null;
 $('pasteTitle').oninput = () => { clearTimeout(titleTimer); titleTimer = setTimeout(runPaste, 350); };   // 表題を変えたら、整えた結果も作り直す
+$('btnPasteClear').onclick = () => {
+  lastPaste = null; setSaved('');
+  clearTimeout(titleTimer);
+  for (const id of ['pasteIn', 'pasteOut', 'pasteTitle', 'pasteName']) $(id).value = '';
+  $('pasteNotes').innerHTML = '';
+  $('pasteInfo').style.color = ''; $('pasteInfo').textContent = '貼り付けると、ここに整えた Markdown が出ます。';
+  $('btnPasteCopy').disabled = true; $('btnPasteSave').disabled = true;
+  setStatus('クリアしました。', false);
+  $('pasteIn').focus();
+};
 $('btnPasteCopy').onclick = async () => { const ok = await api.copy_text($('pasteOut').value); setStatus(ok ? 'クリップボードにコピーしました。' : 'コピーできませんでした。', !ok); };
 $('btnPasteSave').onclick = async () => {
   const r = await api.save_pasted($('pasteOut').value, $('pasteName').value.trim() || $('pasteTitle').value.trim());
