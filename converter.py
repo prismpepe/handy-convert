@@ -12,6 +12,7 @@
 - 中身が空の結果を、成功扱いにしない（文字の無い PDF は NeedsOcr で止める）。
 """
 import os
+import re
 from dataclasses import dataclass, field
 
 
@@ -34,6 +35,13 @@ class Result:
     warnings: list = field(default_factory=list)
 
 
+def md_link(path):
+    """Markdown のリンク先（画像・添付）の書き方。空白・かっこを含むときは <> で囲む（そのままだと、リンクとして読まれない）。
+    # ? % は、ファイルの名前の一部として読まれるよう、% で書く。"""
+    p = path.replace("%", "%25").replace("#", "%23").replace("?", "%3F")
+    return "<%s>" % p if re.search(r"[\s()<>]", p) else p
+
+
 class ImageSink:
     """文書の中の画像を集め、Markdown から指す相対パスを割り当てる。"""
 
@@ -49,7 +57,7 @@ class ImageSink:
             ext = "svg"
         name = "%s/image-%03d.%s" % (self.folder, len(self.images) + 1, ext)
         self.images[name] = data
-        return name
+        return md_link(name)
 
     def add_file(self, data, filename):
         """メールの添付など、原本のまま取り出すファイル。画像とは別のフォルダー（…_attachments）へ。同名は (2) を付ける。"""
@@ -63,7 +71,7 @@ class ImageSink:
             name = "%s (%d)%s" % (stem, n, "." + ext if ext else "")
         rel = "%s/%s" % (folder, name)
         self.images[rel] = data
-        return rel
+        return rel         # 呼び出し側が md_link で書く
 
 
 # 拡張子 → 変換の関数名（読み込みは遅らせる。使わない形式の部品を読まないため）

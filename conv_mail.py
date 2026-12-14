@@ -22,7 +22,7 @@ from bs4 import BeautifulSoup
 
 from conv_html import html_to_markdown
 from conv_text import decode_text, normalize_bullets
-from converter import ConvertError
+from converter import ConvertError, md_link
 
 # 取り出すと危険な形式（開くと実行される・実行を仕込める）。リンクを貼らず、名前だけ書く
 _DANGEROUS = {
@@ -124,19 +124,15 @@ def _size(n):
     return "%.1f MB" % (n / 1024 / 1024)
 
 
-def _link(path):
-    """Markdown のリンク先。空白・かっこがあるときは <> で囲む。"""
-    return "<%s>" % path if re.search(r"[\s()]", path) else path
-
-
-def _leaves(part, parent=""):
-    """メールの部品を、末端（本文・添付）まで順に出す。転送で添付されたメール（message/rfc822）は 1 つの部品として扱う。"""
+def _leaves(part, chain=()):
+    """メールの部品を、末端（本文・添付）まで順に出す。(部品, 外側の入れ物の種類の並び)。
+    転送で添付されたメール（message/rfc822）は 1 つの部品として扱う。"""
     ct = part.get_content_type()
     if ct != "message/rfc822" and part.is_multipart():
         for p in part.iter_parts():
-            yield from _leaves(p, ct)
+            yield from _leaves(p, chain + (ct,))
     else:
-        yield part, parent
+        yield part, chain
 
 
 def _keep_line_breaks(text):
@@ -205,7 +201,7 @@ def _read_eml(path, result):
     used = set()
     if plain is not None:
         used.add(id(plain[0]))                # 空のテキスト版も、添付として扱わない
-    if html is not None and (not ptext.strip() or html[1] == "multipart/alternative"):
+    if html is not None and (not ptext.strip() or "multipart/alternative" in html[1]):
         used.add(id(html[0]))                 # もう一方の版（alternative）か、テキスト版が空のときの本文
         m.html = _text_of(html[0], result, "本文（HTML）")
 
@@ -318,7 +314,7 @@ def _render(m, sink, result, options):
         lines.append("- **添付ファイル（%d 件）**:" % len(items))
         for name, size, rel, note in items:
             if rel:
-                lines.append("  - [%s](%s)（%s）" % (name, _link(rel), _size(size)))
+                lines.append("  - [%s](%s)（%s）" % (name, md_link(rel), _size(size)))
             else:
                 lines.append("  - %s（%s。%s）" % (name, _size(size), note) if size else "  - %s（%s）" % (name, note))
     lines += ["", "---", "", body]

@@ -942,3 +942,31 @@ def test_msg_書式つき本文を取り出して使う(tmp_path):
 def test_msg_書式のないrtfは_html版なし(tmp_path):
     import conv_msg
     assert conv_msg.extract_html(b"{\\rtf1\\ansi plain only}") is None
+
+
+# ---- 画像・添付のリンクは、名前に空白・かっこがあっても、リンクとして読める ----
+
+def test_md_link(tmp_path):
+    from converter import md_link
+    assert md_link("a_images/image-001.png") == "a_images/image-001.png"
+    assert md_link("Re  Review (1)_images/image-001.png") == "<Re  Review (1)_images/image-001.png>"
+    assert md_link("100%_#1?/x.png") == "100%25_%231%3F/x.png"
+
+
+def test_画像のリンク_名前に空白とかっこ(tmp_path):
+    import base64
+    b64 = base64.b64encode(conftest.png_bytes()).decode()
+    f = write(tmp_path, "my report (1).html", "<html><body><p>図</p><img src='data:image/png;base64,%s' alt='図'></body></html>" % b64)
+    r = convert(f, stem="my report (1)")
+    assert "![図](<my report (1)_images/image-001.png>)" in r.markdown
+    assert list(r.images) == ["my report (1)_images/image-001.png"]          # 書き出す名前は、そのまま
+
+
+def test_メールの画像と添付のリンク_名前に空白とかっこ(tmp_path):
+    m = _mail(subject="s"); m.set_content("本文")
+    m.add_alternative("<html><body><p>図です</p><img src='cid:f1'></body></html>", subtype="html")
+    m.get_payload()[1].add_related(conftest.png_bytes(), maintype="image", subtype="png", cid="<f1>", filename="f.png")
+    m.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename="a b.pdf")
+    r = convert(_save(tmp_path, m), stem="Re  メール (1)")
+    assert "![" in r.markdown and "](<Re  メール (1)_images/image-001.png>)" in r.markdown
+    assert "[a b.pdf](<Re  メール (1)_attachments/a b.pdf>)" in r.markdown
