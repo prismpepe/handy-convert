@@ -1,0 +1,10 @@
+beautifulsoup4
+lxml
+markdownify
+mammoth
+openpyxl
+python-pptx
+pdfminer.six
+chardet
+pyinstaller
+pytest

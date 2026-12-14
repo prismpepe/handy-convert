@@ -1,0 +1,314 @@
+"""形式ごとの変換。試験用の文書は、その場で作る。"""
+import io
+import json
+import os
+
+import pytest
+
+import conftest
+from converter import ConvertError, NeedsOcr, Unsupported, convert
+
+
+def write(tmp_path, name, data):
+    p = tmp_path / name
+    p.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+    return str(p)
+
+
+# ---------- 共通 ----------
+
+def test_対応外の形式は断る(tmp_path):
+    with pytest.raises(Unsupported) as e:
+        convert(write(tmp_path, "a.xyz", "x"))
+    assert ".xyz" in str(e.value)
+
+
+def test_無いファイルは断る(tmp_path):
+    with pytest.raises(ConvertError):
+        convert(str(tmp_path / "nai.docx"))
+
+
+def test_壊れたファイルは読めなかったと分かる文面で断る(tmp_path):
+    with pytest.raises(ConvertError) as e:
+        convert(write(tmp_path, "a.docx", b"PK this is not a zip"))
+    assert "読み取れませんでした" in str(e.value)
+
+
+# ---------- テキスト・表・JSON ----------
+
+def test_CSVはCP932でも読め_表になる_縦棒と改行は壊さない(tmp_path):
+    csv_text = '名前,備考\n山田,"a|b\n2行目"\n'
+    r = convert(write(tmp_path, "a.csv", csv_text.encode("cp932")))
+    lines = r.markdown.splitlines()
+    assert lines[0] == "| 名前 | 備考 |"
+    assert lines[1] == "| --- | --- |"
+    assert lines[2] == "| 山田 | a\\|b<br>2行目 |"
+
+
+def test_TSVは区切りがタブ(tmp_path):
+    r = convert(write(tmp_path, "a.tsv", "a\tb\n1\t2\n"))
+    assert "| a | b |" in r.markdown and "| 1 | 2 |" in r.markdown
+
+
+def test_JSONは整形して囲む_日本語は読める形のまま(tmp_path):
+    r = convert(write(tmp_path, "a.json", '{"名前":"山田"}'))
+    assert r.markdown.startswith("```json") and '"名前": "山田"' in r.markdown
+
+
+def test_壊れたJSONは行と桁を示す(tmp_path):
+    with pytest.raises(ConvertError) as e:
+        convert(write(tmp_path, "a.json", '{"a": }'))
+    assert "1 行" in str(e.value)
+
+
+def test_本文に囲みの記号があっても壊れない(tmp_path):
+    r = convert(write(tmp_path, "a.json", json.dumps({"x": "```"})))
+    assert r.markdown.startswith("````json")
+
+
+def test_ipynbはセルと出力と画像(tmp_path):
+    import base64
+    nb = {"cells": [
+        {"cell_type": "markdown", "source": ["# 題"]},
+        {"cell_type": "code", "source": ["print(1)"], "outputs": [
+            {"output_type": "stream", "text": ["1\n"]},
+            {"output_type": "display_data", "data": {"image/png": base64.b64encode(conftest.png_bytes()).decode()}}]},
+    ], "metadata": {"language_info": {"name": "python"}}}
+    r = convert(write(tmp_path, "n.ipynb", json.dumps(nb)))
+    assert "# 題" in r.markdown and "```python\nprint(1)\n```" in r.markdown
+    assert list(r.images) == ["n_images/image-001.png"]
+    assert "![出力画像](n_images/image-001.png)" in r.markdown
+
+
+# ---------- HTML ----------
+
+HTML = """<html><head><meta charset="utf-8"><title>t</title><style>p{}</style>
+<script>alert(1)</script></head><body>
+<nav>メニュー</nav><main><h1>見出し</h1><p>本文<b>太</b>です。<a href="https://e.com/">リンク</a></p>
+<ul><li>一</li><li>二</li></ul>
+<table><tr><th>列A</th><th>列B</th></tr><tr><td>1</td><td>a|b</td></tr></table>
+<img src="https://e.com/x.png"></main><footer>著作権</footer></body></html>"""
+
+
+def test_HTMLは見出し_リンク_箇条書き_表になり_scriptは捨てる(tmp_path):
+    r = convert(write(tmp_path, "a.html", HTML))
+    md = r.markdown
+    assert "# 見出し" in md and "**太**" in md and "[リンク](https://e.com/)" in md
+    assert "- 一" in md and "| 列A | 列B |" in md and "a|b" in md
+    assert "alert" not in md and "p{}" not in md
+
+
+def test_HTMLは全体を変換したと知らせ_本文だけも選べる(tmp_path):
+    p = write(tmp_path, "a.html", HTML)
+    full = convert(p)
+    assert "メニュー" in full.markdown and any("nav" in w for w in full.warnings)
+    main = convert(p, main_only=True)
+    assert "メニュー" not in main.markdown and "著作権" not in main.markdown and "見出し" in main.markdown
+
+
+def test_HTMLの外部画像はURLのまま_知らせる(tmp_path):
+    r = convert(write(tmp_path, "a.html", HTML))
+    assert "![画像](https://e.com/x.png)" in r.markdown
+    assert any("外部の画像 1 点" in w for w in r.warnings)
+
+
+def test_HTMLの埋め込み画像は取り出して相対パスにする(tmp_path):
+    import base64
+    b64 = base64.b64encode(conftest.png_bytes()).decode()
+    r = convert(write(tmp_path, "a.html", '<p>x</p><img src="data:image/png;base64,%s" alt="図">' % b64))
+    assert "![図](a_images/image-001.png)" in r.markdown
+    assert r.images["a_images/image-001.png"] == conftest.png_bytes()
+
+
+def test_HTMLの結合したマスは崩れうると知らせる(tmp_path):
+    r = convert(write(tmp_path, "a.html", '<table><tr><td colspan="2">x</td></tr></table>'))
+    assert any("結合" in w for w in r.warnings)
+
+
+def test_HTMLはmetaの文字コードに従う(tmp_path):
+    data = '<meta charset="shift_jis"><p>日本語の本文です</p>'.encode("cp932")
+    assert "日本語の本文です" in convert(write(tmp_path, "a.html", data)).markdown
+
+
+# ---------- Word ----------
+
+def test_Wordは見出し_太字_箇条書き_表_画像(tmp_path, png):
+    import docx
+    d = docx.Document()
+    d.add_heading("第1章", 1)
+    d.add_heading("節", 2)
+    p = d.add_paragraph("本文の")
+    p.add_run("強調").bold = True
+    d.add_paragraph("項目A", style="List Bullet")
+    t = d.add_table(rows=2, cols=2)
+    for i, v in enumerate(["見出し1", "見出し2", "x", "y"]):
+        t.cell(i // 2, i % 2).text = v
+    d.add_picture(png)
+    path = str(tmp_path / "w.docx")
+    d.save(path)
+    r = convert(path)
+    md = r.markdown
+    assert "# 第1章" in md and "## 節" in md and "**強調**" in md and "- 項目A" in md
+    assert "| 見出し1 | 見出し2 |" in md and "| x | y |" in md
+    assert list(r.images) == ["w_images/image-001.png"] and "w_images/image-001.png" in md
+
+
+def test_Wordで本文が無ければ知らせる(tmp_path):
+    import docx
+    path = str(tmp_path / "e.docx")
+    docx.Document().save(path)
+    assert any("本文が見つかりません" in w for w in convert(path).warnings)
+
+
+# ---------- Excel ----------
+
+def test_Excelはシートごとに見出しと表_日付と整数を読める形に(tmp_path):
+    import datetime
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "売上"
+    ws.append(["日付", "金額", "備考"])
+    ws.append([datetime.date(2026, 12, 14), 1500.0, "a|b"])
+    ws.append([None, None, None])
+    wb.create_sheet("隠し").sheet_state = "hidden"
+    wb.create_sheet("空")
+    path = str(tmp_path / "x.xlsx")
+    wb.save(path)
+    r = convert(path)
+    assert "## 売上" in r.markdown and "| 2026-12-14 | 1500 | a\\|b |" in r.markdown
+    assert "（空のシートです）" in r.markdown
+    assert "隠し" not in r.markdown and any("隠し" in w for w in r.warnings)
+
+
+def test_Excelの結合セルと未計算の数式を知らせる(tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["B1"] = "a", "b"
+    ws["A2"] = "=1+1"          # 保存しただけでは計算結果が入らない
+    ws.merge_cells("A3:B3")
+    path = str(tmp_path / "x.xlsx")
+    wb.save(path)
+    r = convert(path)
+    assert any("結合" in w for w in r.warnings)
+    assert any("計算結果が保存されていない数式が 1 か所" in w for w in r.warnings)
+
+
+# ---------- PowerPoint ----------
+
+def test_PowerPointはスライドごとにタイトル_箇条書き_表_メモ(tmp_path, png):
+    from pptx import Presentation
+    from pptx.util import Inches
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[1])
+    s.shapes.title.text = "概要"
+    tf = s.placeholders[1].text_frame
+    tf.text = "一つ目"
+    p = tf.add_paragraph()
+    p.text = "入れ子"
+    p.level = 1
+    s.notes_slide.notes_text_frame.text = "ここで話す"
+    s2 = prs.slides.add_slide(prs.slide_layouts[5])
+    s2.shapes.title.text = "表と画像"
+    tbl = s2.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(4), Inches(1)).table
+    for i, v in enumerate(["A", "B", "1", "2"]):
+        tbl.cell(i // 2, i % 2).text = v
+    s2.shapes.add_picture(png, Inches(1), Inches(4))
+    path = str(tmp_path / "p.pptx")
+    prs.save(path)
+    r = convert(path)
+    md = r.markdown
+    assert "## 1. 概要" in md and "- 一つ目" in md and "  - 入れ子" in md
+    assert "> 発表者メモ:\n> ここで話す" in md
+    assert "## 2. 表と画像" in md and "| A | B |" in md
+    assert list(r.images) == ["p_images/image-001.png"]
+
+
+# ---------- PDF ----------
+
+def make_pdf(path, pages, image=None):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.pdfgen import canvas
+    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
+    c = canvas.Canvas(path, pagesize=A4)
+    w, h = A4
+    for i, lines in enumerate(pages):
+        if image:
+            c.drawImage(image, 100, 400)
+        for size, y, text in lines:
+            c.setFont("HeiseiKakuGo-W5", size)
+            c.drawString(60, y, text)
+        c.showPage()
+    c.save()
+
+
+def test_PDFは大きい字を見出しにし_行を段落にまとめ_ページ印を入れる(tmp_path):
+    path = str(tmp_path / "t.pdf")
+    make_pdf(path, [[(20, 780, "第一章 はじめに"),
+                     (11, 740, "これは本文の一行目です。"),
+                     (11, 726, "二行目は同じ段落に続きます。"),
+                     (11, 690, "・箇条書きの項目")]])
+    md = convert(path).markdown
+    assert "<!-- ページ 1 -->" in md
+    assert "# 第一章 はじめに" in md
+    assert "これは本文の一行目です。二行目は同じ段落に続きます。" in md
+    assert "- 箇条書きの項目" in md
+
+
+def test_PDFで全ページに繰り返す上下の行は省き_数を知らせる(tmp_path):
+    path = str(tmp_path / "t.pdf")
+    pages = [[(9, 30, "- %d -" % (i + 1)), (11, 700, "本文その%d" % (i + 1))] for i in range(4)]
+    make_pdf(path, pages)
+    r = convert(path)
+    assert "本文その1" in r.markdown and "本文その4" in r.markdown and "- 1 -" not in r.markdown
+    assert any("4 行を省きました" in w for w in r.warnings)
+
+
+def test_スキャンPDFは空の結果にせずOCRが要ると止める(tmp_path, png):
+    path = str(tmp_path / "scan.pdf")
+    make_pdf(path, [[]], image=png)
+    with pytest.raises(NeedsOcr) as e:
+        convert(path)
+    assert "OCR" in str(e.value)
+
+
+def test_一部のページだけ文字が無ければ知らせる(tmp_path):
+    path = str(tmp_path / "t.pdf")
+    make_pdf(path, [[(11, 700, "一ページ目の本文")], [], [(11, 700, "三ページ目の本文")]])
+    r = convert(path)
+    assert any("2 ページ" in w for w in r.warnings)
+    assert "<!-- ページ 2（文字なし） -->" in r.markdown
+
+
+def test_PDFの康熙部首は通常の漢字へ直し_数を知らせる(tmp_path):
+    from conv_pdf import fix_radicals
+    assert fix_radicals("⾨⽇⽅⼈") == ("門日方人", 4)
+    # 全角英数・㈱ などは、部首ではないので変えない
+    assert fix_radicals("ＡＢ㈱") == ("ＡＢ㈱", 0)
+    path = str(tmp_path / "t.pdf")
+    make_pdf(path, [[(11, 700, "本\u2f2f文")]])        # ⼯ ではなく U+2F2F（⼯の隣の部首）
+    r = convert(path)
+    assert "\u2f2f" not in r.markdown
+
+
+def test_PDFは行間が広くても同じ段落の行をつなぎ_番号つきの項目で切る(tmp_path):
+    path = str(tmp_path / "t.pdf")
+    make_pdf(path, [[(11, 760, "1. 一つ目の項目は長くて、"), (11, 738, "次の行へ続きます。"),
+                     (11, 716, "2. 二つ目の項目です。"),
+                     (11, 660, "別の段落の本文です。")]])      # 22pt 間隔が「典型的な行間」、44pt は段落の切れ目
+    md = convert(path).markdown
+    assert "1. 一つ目の項目は長くて、次の行へ続きます。\n2. 二つ目の項目です。" in md
+    assert "\n\n別の段落の本文です。" in md
+
+
+def test_PDFで文字の大きさが何種類もばらつくときは見出しを作らず知らせる(tmp_path):
+    path = str(tmp_path / "t.pdf")
+    # OCR で文字を埋めた PDF のように、行ごとに大きさが違う
+    lines = [(9 + i * 0.7, 780 - i * 24, "行%d の文字列です" % i) for i in range(20)]
+    make_pdf(path, [lines])
+    r = convert(path)
+    assert not any(ln.startswith("#") for ln in r.markdown.splitlines())
+    assert any("見出しは作りませんでした" in w for w in r.warnings)

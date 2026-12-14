@@ -1,0 +1,109 @@
+"""文書を Markdown に変換する中核（画面に依存しない）。
+
+    from converter import convert
+    result = convert("報告書.docx")
+    result.markdown   # 変換結果
+    result.images     # {"報告書_images/image-001.png": バイト列}
+    result.warnings   # 落とした・推測した・崩れうる箇所の知らせ
+
+方針（Handy 共通）:
+- 変換で落としたもの・推測したものを、黙って通さない。必ず warnings に書く。
+- 文字を作らない。原文にある文字だけを並べる。
+- 中身が空の結果を、成功扱いにしない（文字の無い PDF は NeedsOcr で止める）。
+"""
+import os
+from dataclasses import dataclass, field
+
+
+class ConvertError(Exception):
+    """変換できなかった。メッセージは、そのまま利用者に見せてよい文面にする。"""
+
+
+class NeedsOcr(ConvertError):
+    """文字の層が無い PDF（画像だけ）。文字を埋め込んでから開き直してもらう。"""
+
+
+class Unsupported(ConvertError):
+    """対応していない形式。"""
+
+
+@dataclass
+class Result:
+    markdown: str = ""
+    images: dict = field(default_factory=dict)      # 書き出す相対パス → バイト列
+    warnings: list = field(default_factory=list)
+
+
+class ImageSink:
+    """文書の中の画像を集め、Markdown から指す相対パスを割り当てる。"""
+
+    def __init__(self, stem):
+        self.folder = "%s_images" % stem
+        self.images = {}
+
+    def add(self, data, ext):
+        ext = (ext or "png").lower().lstrip(".")
+        if ext == "jpeg":
+            ext = "jpg"
+        if ext.startswith("svg"):
+            ext = "svg"
+        name = "%s/image-%03d.%s" % (self.folder, len(self.images) + 1, ext)
+        self.images[name] = data
+        return name
+
+
+# 拡張子 → 変換の関数名（読み込みは遅らせる。使わない形式の部品を読まないため）
+_KINDS = {
+    ".html": "html", ".htm": "html", ".xhtml": "html",
+    ".docx": "docx",
+    ".xlsx": "xlsx", ".xlsm": "xlsx",
+    ".pptx": "pptx",
+    ".pdf": "pdf",
+    ".csv": "table", ".tsv": "table",
+    ".json": "json",
+    ".ipynb": "ipynb",
+    ".txt": "text", ".text": "text", ".log": "text",
+    ".md": "text", ".markdown": "text",
+}
+
+SUPPORTED = sorted(_KINDS)
+
+
+def kind_of(path):
+    return _KINDS.get(os.path.splitext(path)[1].lower())
+
+
+def convert(path, **options):
+    """ファイルを Markdown に変換する。対応外・壊れたファイルは ConvertError。"""
+    if not os.path.isfile(path):
+        raise ConvertError("ファイルが見つかりません: %s" % path)
+    kind = kind_of(path)
+    if kind is None:
+        ext = os.path.splitext(path)[1] or "（拡張子なし）"
+        raise Unsupported("対応していない形式です: %s\n対応: %s" % (ext, " ".join(SUPPORTED)))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    sink = ImageSink(stem)
+    result = Result()
+    try:
+        if kind == "html":
+            import conv_html as m
+        elif kind == "docx":
+            import conv_docx as m
+        elif kind == "xlsx":
+            import conv_xlsx as m
+        elif kind == "pptx":
+            import conv_pptx as m
+        elif kind == "pdf":
+            import conv_pdf as m
+        else:
+            import conv_text as m
+        m.convert(path, kind, sink, result, **options)
+    except ConvertError:
+        raise
+    except Exception as e:   # 壊れたファイル・暗号化など。部品の生のメッセージだけでは分からない
+        raise ConvertError("%s を読み取れませんでした（%s: %s）。ファイルが壊れているか、"
+                           "パスワードで保護されている可能性があります。"
+                           % (os.path.basename(path), type(e).__name__, e))
+    result.images.update(sink.images)
+    result.markdown = result.markdown.rstrip() + "\n"
+    return result

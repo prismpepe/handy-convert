@@ -1,0 +1,54 @@
+"""コマンドラインから変換する。
+
+    python convert_cli.py 報告書.docx 議事.pdf [-o 出力フォルダ] [--force] [--main-only]
+
+出力は <名前>.md と、画像があれば <名前>_images\\。元のファイルは変更しない。
+同名の出力があるときは上書きしない（--force で上書き）。
+"""
+import argparse
+import os
+import sys
+
+from converter import ConvertError, convert, SUPPORTED
+
+
+def write_result(result, src, out_dir, force=False):
+    """変換結果を書き出す。書いた .md のパスを返す。既存を黙って上書きしない。"""
+    stem = os.path.splitext(os.path.basename(src))[0]
+    os.makedirs(out_dir, exist_ok=True)
+    md_path = os.path.join(out_dir, stem + ".md")
+    if os.path.exists(md_path) and not force:
+        raise ConvertError("すでにあります: %s（上書きするには --force）" % md_path)
+    for rel, data in result.images.items():
+        p = os.path.join(out_dir, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    with open(md_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(result.markdown)
+    return md_path
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="文書を Markdown に変換する（対応: %s）" % " ".join(SUPPORTED))
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("-o", "--out", help="出力フォルダ（省略すると、元のファイルと同じ場所）")
+    ap.add_argument("--force", action="store_true", help="同名の出力を上書きする")
+    ap.add_argument("--main-only", action="store_true", help="HTML は main / article の本文だけにする")
+    args = ap.parse_args(argv)
+    failed = 0
+    for src in args.files:
+        try:
+            r = convert(src, main_only=args.main_only)
+            out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
+            print("変換しました: %s（画像 %d 点）" % (out, len(r.images)))
+            for w in r.warnings:
+                print("  注意: %s" % w)
+        except ConvertError as e:
+            failed += 1
+            print("失敗: %s\n  %s" % (src, e), file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
