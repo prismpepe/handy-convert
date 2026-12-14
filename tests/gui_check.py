@@ -198,6 +198,7 @@ def run():
            js("setSaved('C:/x/a.md'); !document.getElementById('btnPasteOpen').disabled && !document.getElementById('btnPasteReveal').disabled"),
            (js("runPaste(); null"), time.sleep(1.5), js("document.getElementById('btnPasteOpen').disabled"))[2]),
           (True, True, True))
+    check('貼り付け: 「Markdown をコピー」が押せる', (js("document.getElementById('btnPasteCopy').disabled"), js("document.getElementById('btnPasteCopy').textContent")), (False, 'Markdown をコピー'))
     js("document.getElementById('btnPasteClose').click(); null")
 
     # ---- このアプリについて ----

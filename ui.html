@@ -127,7 +127,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   <div id="pasteInfo" style="font-size:13px"></div>
   <div id="pasteNotes"></div>
   <textarea id="pasteOut" readonly spellcheck="false" style="width:100%;height:240px;box-sizing:border-box;font:13px/1.5 Consolas,'BIZ UDGothic',monospace;white-space:pre"></textarea>
-  <div style="text-align:right;margin-top:10px"><button id="btnPasteSave" disabled>ファイルに保存...</button> <button id="btnPasteOpen" disabled title="保存したファイルを、関連付けたアプリ（Editor など）で開きます">Markdown を開く</button> <button id="btnPasteReveal" disabled>場所を開く</button> <button id="btnPasteCopy">もう一度コピー</button> <button id="btnPasteClose">閉じる</button></div>
+  <div style="text-align:right;margin-top:10px"><button id="btnPasteCopy" class="primary" disabled>Markdown をコピー</button> <button id="btnPasteSave" disabled>ファイルに保存...</button> <button id="btnPasteOpen" disabled title="保存したファイルを、関連付けたアプリ（Editor など）で開きます">Markdown を開く</button> <button id="btnPasteReveal" disabled>場所を開く</button> <button id="btnPasteClose">閉じる</button></div>
 </dialog>
 <dialog id="dlgAbout">
   <h2 style="margin-top:0" id="aboutTitle"></h2>
@@ -317,12 +317,12 @@ async function runPaste() {
   const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('bullets').checked, $('pasteTitle').value);
   setSaved('');   // 内容を作り直したので、保存済みのファイルとは別物になる
   const notes = $('pasteNotes'); notes.innerHTML = '';
-  if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; $('btnPasteSave').disabled = true; return; }
+  if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; $('btnPasteSave').disabled = true; $('btnPasteCopy').disabled = true; return; }
   $('pasteInfo').style.color = '';
   $('pasteInfo').textContent = (r.used === 'html' ? 'HTML（見た目）から Markdown を作りました。' : 'テキストを Markdown として整えました。')
-    + (r.copied ? ' クリップボードにコピー済みです。' : ' コピーできませんでした。「もう一度コピー」を押してください。');
+    + (r.copied ? ' クリップボードにコピー済みです（別のものをコピーしたあとは、「Markdown をコピー」で入れ直せます）。' : ' 自動のコピーに失敗しました。「Markdown をコピー」を押してください。');
   for (const w of r.warnings) { const d = document.createElement('div'); d.className = 'note warn'; d.textContent = w; notes.appendChild(d); }
-  $('pasteOut').value = r.markdown; $('btnPasteSave').disabled = false;
+  $('pasteOut').value = r.markdown; $('btnPasteSave').disabled = false; $('btnPasteCopy').disabled = false;
   setStatus(r.copied ? '貼り付けた内容を整えて、クリップボードにコピーしました。' : '整えましたが、コピーできませんでした。', !r.copied);
 }
 function openPaste(e) {
