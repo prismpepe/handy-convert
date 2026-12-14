@@ -58,3 +58,13 @@ def paste_to_markdown(text="", html="", mode="auto", bullets=True):
             raise ConvertError("HTML から文字を取り出せませんでした。「テキストとして」を試してください。")
     result.markdown = md.strip("\n") + "\n"
     return result, use
+
+
+def save_markdown(path, markdown):
+    """整えた Markdown をファイルに書く（UTF-8・BOM なし）。拡張子が無ければ .md を付ける。書いたパスを返す。"""
+    import os
+    if not os.path.splitext(path)[1]:
+        path += ".md"
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(markdown)
+    return path

@@ -125,7 +125,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   <div id="pasteInfo" style="font-size:13px"></div>
   <div id="pasteNotes"></div>
   <textarea id="pasteOut" readonly spellcheck="false" style="width:100%;height:240px;box-sizing:border-box;font:13px/1.5 Consolas,'BIZ UDGothic',monospace;white-space:pre"></textarea>
-  <div style="text-align:right;margin-top:10px"><button id="btnPasteCopy">もう一度コピー</button> <button id="btnPasteClose">閉じる</button></div>
+  <div style="text-align:right;margin-top:10px"><button id="btnPasteSave" disabled>ファイルに保存...</button> <button id="btnPasteCopy">もう一度コピー</button> <button id="btnPasteClose">閉じる</button></div>
 </dialog>
 <dialog id="dlgAbout">
   <h2 style="margin-top:0" id="aboutTitle"></h2>
@@ -313,12 +313,12 @@ async function runPaste() {
   if (!lastPaste) return;
   const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('bullets').checked);
   const notes = $('pasteNotes'); notes.innerHTML = '';
-  if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; return; }
+  if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; $('btnPasteSave').disabled = true; return; }
   $('pasteInfo').style.color = '';
   $('pasteInfo').textContent = (r.used === 'html' ? 'HTML（見た目）から Markdown を作りました。' : 'テキストを Markdown として整えました。')
     + (r.copied ? ' クリップボードにコピー済みです。' : ' コピーできませんでした。「もう一度コピー」を押してください。');
   for (const w of r.warnings) { const d = document.createElement('div'); d.className = 'note warn'; d.textContent = w; notes.appendChild(d); }
-  $('pasteOut').value = r.markdown;
+  $('pasteOut').value = r.markdown; $('btnPasteSave').disabled = false;
   setStatus(r.copied ? '貼り付けた内容を整えて、クリップボードにコピーしました。' : '整えましたが、コピーできませんでした。', !r.copied);
 }
 function openPaste(e) {
@@ -337,6 +337,13 @@ document.addEventListener('paste', e => {
 });
 $('pasteMode').onchange = runPaste;
 $('btnPasteCopy').onclick = async () => { const ok = await api.copy_text($('pasteOut').value); setStatus(ok ? 'クリップボードにコピーしました。' : 'コピーできませんでした。', !ok); };
+$('btnPasteSave').onclick = async () => {
+  const r = await api.save_pasted($('pasteOut').value);
+  if (r.cancel) return;
+  if (r.error) { setStatus(r.error, true); $('pasteInfo').textContent = r.error; return; }
+  $('pasteInfo').textContent = '保存しました: ' + r.path;
+  setStatus('保存しました: ' + r.path, false);
+};
 $('btnPasteClose').onclick = () => $('dlgPaste').close();
 </script>
 </body>

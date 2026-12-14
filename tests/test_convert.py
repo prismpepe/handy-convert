@@ -627,3 +627,10 @@ def test_paste_images_are_dropped_with_notice(png):
     r, _ = conv_paste.paste_to_markdown("", "<p>文</p><img src='data:image/png;base64,%s'>" % b64)
     assert "image" not in r.markdown and "貼り付け_images" not in r.markdown
     assert any("画像 1 点" in w for w in r.warnings)
+
+
+def test_save_markdown(tmp_path):
+    import conv_paste
+    p = conv_paste.save_markdown(str(tmp_path / "出力"), "## 見出し\n- 一\n")
+    assert p.endswith("出力.md")
+    assert open(p, "rb").read() == "## 見出し\n- 一\n".encode("utf-8")        # BOM なし・LF のまま

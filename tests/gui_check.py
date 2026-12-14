@@ -187,6 +187,7 @@ def run():
     wait("document.getElementById('pasteOut').value.startsWith('- 一')", 15)
     check('貼り付け: Markdown の文字は記号をそろえる（枠への貼り付け）',
           js("document.getElementById('pasteOut').value"), '- 一\n- 二\n')
+    check('貼り付け: 結果が出たら「ファイルに保存」が押せる（OS のダイアログは開かない）', js("document.getElementById('btnPasteSave').disabled"), False)
     js("document.getElementById('btnPasteClose').click(); null")
 
     # ---- このアプリについて ----

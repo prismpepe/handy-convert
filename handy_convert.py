@@ -287,6 +287,26 @@ class Api:
             return {"running": self._running(), "done": done, "total": len(self._items),
                     "items": [dict(it) for it in self._items]}
 
+    def save_pasted(self, markdown):
+        """貼り付けから整えた Markdown を、名前を付けて保存する。"""
+        import conv_paste
+        import time
+        if not str(markdown or "").strip():
+            return {"error": "保存するものがありません。"}
+        out_dir = settings.load().get("prefs", {}).get("out_dir") or None
+        if out_dir and not os.path.isdir(out_dir):
+            out_dir = None
+        name = "貼り付け_%s.md" % time.strftime("%Y%m%d_%H%M%S")
+        path = dialogs.pick_save(out_dir, name, "md")
+        if not path:
+            return {"cancel": True}
+        try:
+            path = conv_paste.save_markdown(path, str(markdown))
+        except OSError as e:
+            return {"error": "保存できませんでした: %s" % e}
+        applog.log("貼り付けを保存: %s" % path)
+        return {"path": path}
+
     def convert_pasted(self, text, html, mode, bullets):
         """貼り付けた内容を Markdown に整えてクリップボードへ入れる。"""
         import conv_paste
