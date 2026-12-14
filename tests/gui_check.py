@@ -282,7 +282,7 @@ def run():
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
     time.sleep(.6)
-    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.1.0')"),
+    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.2.0')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
     # ---- ログのオン・オフ（「このアプリについて」の中）----
     def ask(expr):

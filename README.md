@@ -31,7 +31,7 @@ Python と pywebview で作り（Microsoft Edge の WebView2 の中で動きま�
 | Word | .docx |
 | Excel | .xlsx .xlsm |
 | PowerPoint | .pptx |
-| メール | .eml .msg（添付ファイルは原本を取り出してリンク） |
+| メール | .eml .msg（添付ファイルは原本を取り出してリンク。Outlook からのドロップも可） |
 | 旧 Office（LibreOffice Portable で新形式へ変換してから読む） | .doc .xls .ppt |
 | PDF（文字の層があるもの） | .pdf |
 | 表・JSON・Jupyter・テキスト | .csv .tsv .json .ipynb .txt .md |
@@ -45,6 +45,10 @@ Python と pywebview で作り（Microsoft Edge の WebView2 の中で動きま�
 - `.md` `.txt` は、箇条書きの記号（`*` `+` `・` `•` `●`）を `-` にそろえられます（既定でオン。コードブロックの中は触りません）。
 
 ![箇条書きの記号をそろえた例](docs/images/HandyConvert-bullets.png)
+
+- メール（`.eml` / Outlook の `.msg`）は、件名・差出人・宛先・日時と本文（書式つきの HTML があればそれ）を Markdown にします。添付ファイルは変換せず、原本を「名前_attachments」へ取り出してリンクします。実行形式は取り出さず、外部の画像は取りに行きません。
+
+![メールを Markdown に変換した例](docs/images/HandyConvert-mail.png)
 
 ### クリップボードから変換
 

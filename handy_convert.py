@@ -24,7 +24,7 @@ import winplace
 from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
 APP_NAME = "Handy Convert"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
