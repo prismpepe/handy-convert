@@ -230,6 +230,21 @@ def run():
     time.sleep(.6)
     check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.1.0')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
+    # ---- ログのオン・オフ（「このアプリについて」の中）----
+    def ask(expr):
+        """Promise を返す API を呼んで、結果を取る（evaluate_js は Promise を待たない）。"""
+        js("window.__r = undefined; (%s).then(r => { window.__r = r; }); null" % expr)
+        wait("window.__r !== undefined", 10)
+        return js("window.__r")
+
+    check('ログ: 既定はオンで、チェックに出ている', js("document.getElementById('logOn').checked"), True)
+    js("(() => { const c = document.getElementById('logOn'); c.checked = false; c.dispatchEvent(new Event('change')); })(); null")
+    wait("document.getElementById('status').textContent.includes('オフにしました')", 10)
+    check('ログ: オフにすると、動作の記録が止まり、設定にも保存される',
+          (ask("api.log_info().then(r => r.on)"), ask("api.get_prefs().then(r => r.log)")), (False, False))
+    js("(() => { const c = document.getElementById('logOn'); c.checked = true; c.dispatchEvent(new Event('change')); })(); null")
+    wait("document.getElementById('status').textContent.includes('オンにしました')", 10)
+    check('ログ: オンに戻すと、動作の記録が再開する', ask("api.log_info().then(r => r.on)"), True)
     w.destroy()
 
 

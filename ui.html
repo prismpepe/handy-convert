@@ -156,9 +156,10 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
 <dialog id="dlgAbout">
   <h2 style="margin-top:0" id="aboutTitle"></h2>
   <p>HTML・Word・Excel・PowerPoint・PDF などの文書を、Markdown に変換します。</p>
-  <p id="aboutLog" style="font-size:13px;color:var(--muted)"></p>
+  <label style="display:flex;align-items:center;gap:6px;margin:6px 0 2px" title="起動・終了・エラーなどの動作だけを記録します。文書の中身や、貼り付けた内容は書きません。"><input type="checkbox" id="logOn"> 動作の記録（ログ）を残す</label>
+  <p id="aboutLog" style="font-size:13px;color:var(--muted);margin:0 0 6px"></p>
   <details><summary>使っている部品とライセンス</summary><pre id="notices"></pre></details>
-  <div style="text-align:right;margin-top:10px"><button id="btnAboutClose">閉じる</button></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><button id="btnLogOpen" title="ログのファイルがあるフォルダーを開きます">ログの場所を開く</button><span style="flex:1"></span><button id="btnAboutClose">閉じる</button></div>
 </dialog>
 <script>
 'use strict';
@@ -313,11 +314,20 @@ $('btnReveal').onclick = async () => { if (items[sel] && !(await api.reveal(item
 $('btnAbout').onclick = async () => {
   const info = await api.get_info(), log = await api.log_info();
   $('aboutTitle').textContent = info.name + ' v' + info.version;
-  $('aboutLog').textContent = '動作の記録（ログ）: ' + (log.path || '') + '（文書の中身は書きません）';
+  $('logOn').checked = !!log.on;
+  $('aboutLog').textContent = (log.path || '') + '（文書の中身・貼り付けた内容は書きません）';
   $('notices').textContent = await api.get_notices();
   $('dlgAbout').showModal();
 };
 $('btnAboutClose').onclick = () => $('dlgAbout').close();
+$('logOn').onchange = async () => {
+  const on = $('logOn').checked;
+  if (!on) await api.log('ログをオフにしました');      // オフにする前に、最後の 1 行を残す
+  await api.set_prefs({ log: on });
+  if (on) await api.log('ログをオンにしました');
+  setStatus(on ? '動作の記録（ログ）をオンにしました。' : '動作の記録（ログ）をオフにしました。', false);
+};
+$('btnLogOpen').onclick = async () => { if (!(await api.open_log_folder())) setStatus('ログの場所がまだありません（何も記録されていません）。', true); };
 
 window.addEventListener('pywebviewready', async () => {
   api = window.pywebview.api;
