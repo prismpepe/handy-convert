@@ -285,6 +285,167 @@ def _apply_tables(lines, segs, result):
     return out
 
 
+# ---------------- 罫線のない表（文字の位置からの推測） ----------------
+# OCR で文字を埋め込んだ PDF には罫線が無い。ただし、列の区切りは、文字の層に残っている:
+#  - 1 行の中の「2 字以上の空白」（全角空白の連続）
+#  - 同じ高さに、横に離れて並ぶ文字
+# 同じ高さのセルを行にし、列の区切りは、文字の位置を横へ投影して、どの行にもかからない縦の帯で決める。
+# 罫線のある表と違い、あくまで推測なので、組んだ数を知らせる。
+
+_MAX_CELL = 40          # これより長いセルは、文章の行とみなす（表の行ではない）
+_MEDIAN_CELL = 20       # セルの長さの中央値がこれを超えるときは、段組の文章と見分けがつかないので表にしない
+_MIN_ROWS = 3
+
+
+def _cells_of(ln):
+    """行を、列の区切り（2 字以上の空白、または大きなすきま）でセルに分ける。[(文字, x0, x1)]。
+    1 字だけの空白は、セルの中の文字として残す（「第　3期」のような字間）。"""
+    cells, cur, pend = [], [], []
+
+    def flush():
+        nonlocal cur
+        if cur:
+            cells.append(("".join(c[0] for c in cur), cur[0][1], cur[-1][3]))
+        cur = []
+
+    prev = None
+    for ch in ln.chars:
+        if ch[0].isspace():
+            pend.append(ch)
+            continue
+        wide_gap = prev is not None and ch[1] - prev[3] > max(ch[5], 1) * 1.5 and not pend
+        if cur and (len(pend) >= 2 or wide_gap):
+            flush()
+        elif cur and pend:
+            cur.extend(pend)
+        pend, prev = [], ch
+        cur.append(ch)
+    flush()
+    return cells or [(ln.text, ln.x0, ln.x1)]
+
+
+def _visual_rows(lines):
+    """同じ高さのセルをまとめて行にする。[{"yc", "size", "cells": [(文字, x0, x1)]}]（上から下）"""
+    items = []
+    for ln in lines:
+        yc = (ln.y0 + ln.y1) / 2
+        for text, x0, x1 in _cells_of(ln):
+            items.append((yc, ln.size, text, x0, x1, ln))
+    items.sort(key=lambda t: -t[0])
+    rows = []
+    for yc, size, text, x0, x1, ln in items:
+        if rows and abs(rows[-1]["yc"] - yc) <= max(size, 1) * 0.5:
+            rows[-1]["cells"].append((text, x0, x1))
+            rows[-1]["lines"].add(id(ln))
+        else:
+            rows.append({"yc": yc, "size": size, "cells": [(text, x0, x1)], "lines": {id(ln)}})
+    for r in rows:
+        r["cells"].sort(key=lambda c: c[1])
+    return rows
+
+
+def _columns(rows):
+    """行の中のセルの位置を横へ投影し、どの行にもかからない縦の帯で列を分ける。[(x0, x1)]"""
+    size = statistics.median(r["size"] for r in rows)
+    spans = sorted((c[1], c[2]) for r in rows for c in r["cells"])
+    cols = [list(spans[0])]
+    for x0, x1 in spans[1:]:
+        if x0 - cols[-1][1] >= max(size, 1) * 1.2:       # 帯（どのセルにもかからない）
+            cols.append([x0, x1])
+        else:
+            cols[-1][1] = max(cols[-1][1], x1)
+    return [tuple(c) for c in cols]
+
+
+def _build_guess_table(rows):
+    """行の並びから、表の Markdown を作る。表と認められなければ None。
+    表にすると「この行のこの値」という主張になる。自信のないものは表にせず、文章のまま残す。"""
+    cols = _columns(rows)
+    if len(cols) < 2:
+        return None
+    grid, spread, conflicts, blanks = [], 0, 0, 0
+    for r in rows:
+        cells = [""] * len(cols)
+        used = set()
+        for text, x0, x1 in r["cells"]:
+            cx = (x0 + x1) / 2
+            k = next((i for i, (a, b) in enumerate(cols) if a - 1 <= cx <= b + 1), None)
+            if k is None:
+                return None
+            if cells[k]:
+                conflicts += 1                  # 同じ列に 2 つ入った＝位置がそろっていない
+                cells[k] += " " + text
+            else:
+                cells[k] = text
+            used.add(k)
+        spread += len(used) >= 2
+        blanks += len(cols) - len(used)
+        grid.append(cells)
+    n = len(rows)
+    if spread < n * 0.8:                        # 2 列以上に文字がある行が、ほとんどでなければ、表ではない
+        return None
+    if conflicts > n * 0.1:                     # 位置がそろわない行が多い（OCR の並びが乱れている）
+        return None
+    if blanks > n * len(cols) * 0.35:           # 空欄だらけは、列がそろっていない
+        return None
+    return md_table(grid)
+
+
+def _guess_tables(lines, result):
+    """罫線のない表らしい並びを見つけ、その行を、表の印（Markdown）に置き換える。"""
+    flow = [ln for ln in lines if ln.md is None and ln.chars]
+    if len(flow) < _MIN_ROWS:
+        return lines
+    rows = _visual_rows(flow)
+
+    def qualifies(r):
+        return len(r["cells"]) >= 2 and all(len(c[0]) <= _MAX_CELL for c in r["cells"])
+
+    runs, cur = [], []
+    for r in rows:
+        if qualifies(r):
+            cur.append(r)
+        else:
+            if len(cur) >= _MIN_ROWS:
+                runs.append(cur)
+            cur = []
+    if len(cur) >= _MIN_ROWS:
+        runs.append(cur)
+
+    marks = {}                     # 表にした行の id → 表の印（最初の行の位置にだけ置く）
+    taken = set()
+    for run in runs:
+        lens = [len(c[0]) for r in run for c in r["cells"]]
+        if statistics.median(lens) > _MEDIAN_CELL:
+            continue
+        md = _build_guess_table(run)
+        if md is None:
+            continue
+        ids = set().union(*(r["lines"] for r in run))
+        if ids & taken:
+            continue
+        taken |= ids
+        x0 = min(c[1] for r in run for c in r["cells"])
+        x1 = max(c[2] for r in run for c in r["cells"])
+        mark = _Line("", 0.0, x0, run[-1]["yc"], run[0]["yc"], -1, x1=x1, md=md)
+        marks[ids_first(lines, ids)] = mark
+        result.guess_tables += 1
+    if not taken:
+        return lines
+    out = []
+    for i, ln in enumerate(lines):
+        if i in marks:
+            out.append(marks[i])
+        if id(ln) not in taken:
+            out.append(ln)
+    return out
+
+
+def ids_first(lines, ids):
+    """表にした行のうち、読む順で最初の行の位置。"""
+    return next(i for i, ln in enumerate(lines) if id(ln) in ids)
+
+
 def _join(a, b):
     """行をつなぐ。日本語どうしは空白なし、英数字が絡むときは空白 1 つ。"""
     if not a:
@@ -418,7 +579,7 @@ def _page_md(lines, body, levels, leading):
 
 def convert(path, kind, sink, result, **options):
     _radicals[0] = 0
-    result.tables = result.table_merged = 0
+    result.tables = result.table_merged = result.guess_tables = 0
     laparams = LAParams(detect_vertical=True, boxes_flow=0.5)
     pages, segs, heights = [], [], []
     for page in extract_pages(path, laparams=laparams):
@@ -445,7 +606,7 @@ def convert(path, kind, sink, result, **options):
     if _radicals[0]:
         result.warnings.append("康熙部首（見た目は漢字で、別の文字コード）%d 字を、同じ形の通常の漢字に直しました。" % _radicals[0])
     # 文字の有無の判定は、表に置き換える前の行で済ませた（文字がすべて表の中の PDF を、画像だけと誤らないため）
-    pages = [_apply_tables(ls, sg, result) for ls, sg in zip(pages, segs)]
+    pages = [_guess_tables(_apply_tables(ls, sg, result), result) for ls, sg in zip(pages, segs)]
     _drop_repeated(pages, heights, result)
     body, levels = _heading_levels(pages)
     if levels is None:
@@ -460,8 +621,11 @@ def convert(path, kind, sink, result, **options):
         if short >= 12 and short * 2 > len(ls):
             table_like.append(i + 1)
     if table_like:
-        result.warnings.append("罫線のない表らしい並びがあります（%s ページ）。罫線のない表は復元しないので、文字が読む順に並びます。"
+        result.warnings.append("表らしい並びが残っています（%s ページ）。表にできなかったので、文字が読む順に並びます。"
                                % "、".join(str(n) for n in table_like[:15]))
+    if result.guess_tables:
+        result.warnings.append("罫線のない表らしい並び %d 個を、文字の位置と空白からの推測で、表にしました。"
+                               "列の区切りや行のずれがないか、元の PDF と見比べて確認してください。" % result.guess_tables)
     if result.tables:
         msg = "罫線のある表 %d 個を、Markdown の表にしました（1 行目を見出し行として扱っています）。" % result.tables
         if result.table_merged:

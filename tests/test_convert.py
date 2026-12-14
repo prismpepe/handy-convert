@@ -409,3 +409,84 @@ def test_PDFの表に入れた文字は1字も落ちない(tmp_path):
     for row in cells:
         for t in row:
             assert t.replace("|", "\\|") in md
+
+
+# ---------- 罫線のない表（文字の位置と空白からの推測） ----------
+
+def test_罫線のない表_全角空白で区切ったOCR風の行を表にする(tmp_path):
+    rows = ["項目　　　　　　予算額　　　　決算額",
+            "管理費収入　　　　1,000　　　　1,100",
+            "雑収入　　　　　　200　　　　　250",
+            "合計　　　　　　　1,200　　　　1,350"]
+
+    def build(c):
+        c.drawString(60, 790, "収支の報告です。")
+        for i, t in enumerate(rows):
+            c.drawString(60, 740 - i * 18, t)
+        c.drawString(60, 640, "以上のとおりです。")
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    r = convert(path)
+    md = r.markdown
+    assert "| 項目 | 予算額 | 決算額 |" in md
+    assert "| 管理費収入 | 1,000 | 1,100 |" in md and "| 合計 | 1,200 | 1,350 |" in md
+    assert md.index("収支の報告です。") < md.index("| 項目 |") < md.index("以上のとおりです。")
+    assert any("推測で、表にしました" in w for w in r.warnings)
+
+
+def test_罫線のない表_空白がなくても離れて並ぶ文字は列になる(tmp_path):
+    def build(c):
+        for i, (a, b, d) in enumerate([("名前", "役職", "部屋"), ("山田", "理事長", "101"),
+                                       ("鈴木", "会計", "202"), ("佐藤", "書記", "303")]):
+            for x, t in ((60, a), (180, b), (300, d)):
+                c.drawString(x, 740 - i * 20, t)
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    md = convert(path).markdown
+    assert "| 山田 | 理事長 | 101 |" in md and "| 佐藤 | 書記 | 303 |" in md
+
+
+def test_罫線のない表_段組の文章と普通の段落は表にしない(tmp_path):
+    def build(c):
+        # 2 段組の文章（左右の行がそれぞれ長い文）
+        for i in range(5):
+            c.drawString(50, 740 - i * 16, "左の段の文章がここに続いていて、とても長い一行です%d" % i)
+            c.drawString(310, 740 - i * 16, "右の段の文章がここに続いていて、とても長い一行です%d" % i)
+        # 普通の段落
+        for i in range(3):
+            c.drawString(60, 600 - i * 16, "ふつうの段落の行です。二つ並べて書いたものではありません%d" % i)
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    r = convert(path)
+    assert "|" not in r.markdown
+    assert not any("推測で、表にしました" in w for w in r.warnings)
+
+
+def test_罫線のない表_位置がそろわない並びは表にしない(tmp_path):
+    def build(c):
+        # 各行の 2 つ目の文字の位置がばらばら（OCR の並びが乱れた状態）
+        for i, x in enumerate([130, 160, 100, 190, 140]):
+            c.drawString(60, 740 - i * 20, "項目%d" % i)
+            c.drawString(x, 740 - i * 20, "あ" if i % 2 else "100")
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    assert "| --- |" not in convert(path).markdown
+
+
+def test_罫線のない表_表にしても文字は落ちない(tmp_path):
+    rows = ["項目　　　　　　予算額　　　　決算額",
+            "管理費収入　　　　1,000　　　　1,100",
+            "雑収入　　　　　　200　　　　　250",
+            "合計　　　　　　　1,200　　　　1,350"]
+
+    def build(c):
+        for i, t in enumerate(rows):
+            c.drawString(60, 740 - i * 18, t)
+    path = str(tmp_path / "t.pdf")
+    make_table_pdf(path, build)
+    md = convert(path).markdown
+    flat = md.replace("|", "").replace("-", "").replace(" ", "")
+    for ch in "項目予算額決算管理費収入雑合計1,0235":
+        assert ch in flat
+    for token in ("1,000", "1,100", "1,200", "1,350", "200", "250"):
+        assert token in md
