@@ -496,7 +496,7 @@ def test_罫線のない表_表にしても文字は落ちない(tmp_path):
 
 def test_legacy_without_libreoffice(tmp_path, monkeypatch):
     import conv_legacy
-    monkeypatch.setattr(conv_legacy, "find_soffice", lambda: None)
+    monkeypatch.setattr(conv_legacy, "find_soffice", lambda near=(): None)
     f = tmp_path / "旧.doc"
     f.write_bytes(b"dummy")
     with pytest.raises(ConvertError) as e:
@@ -555,3 +555,13 @@ def test_mhtml_broken(tmp_path):
     f = tmp_path / "x.mht"; f.write_bytes("ただのテキスト".encode("utf-8"))
     with pytest.raises(ConvertError):
         convert(str(f))
+
+
+def test_soffice_search_covers_other_drives(monkeypatch):
+    """exe の起動場所が C: でも、ファイルのある別ドライブ（や全ドライブ）を探す。"""
+    import conv_legacy
+    monkeypatch.setattr(os, "getcwd", lambda: "C:\\Users\\x")
+    monkeypatch.setattr(conv_legacy.sys, "argv", ["C:\\Users\\x\\Downloads\\HandyConvert.exe"])
+    roots = conv_legacy._drives(extra=("F:\\docs\\a.xls",))
+    assert roots[0] == "F:\\" and roots[1] == "C:\\"
+    assert "Z:\\" in roots and len(roots) == len(set(roots))

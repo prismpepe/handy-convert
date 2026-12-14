@@ -24,7 +24,7 @@ HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換
 
 ### 旧 Office 形式について
 
-直接読める部品が無いので、LibreOffice Portable で .docx / .xlsx / .pptx に変換してから読みます（元のファイルは書き換えません）。LibreOffice は、`<ドライブ>:\LibreOfficePortable\App\libreoffice\program\soffice.exe` を、カレントドライブ → アプリのあるドライブ → C: の順に探します（PATH は使いません。環境変数 `HANDY_SOFFICE` で直接指定も可）。見つからないときは、置き場所と「新形式で保存し直す」案内を出して失敗にします。変換した旨は「注意」に出ます。
+直接読める部品が無いので、LibreOffice Portable で .docx / .xlsx / .pptx に変換してから読みます（元のファイルは書き換えません）。LibreOffice は、`<ドライブ>:\LibreOfficePortable\App\libreoffice\program\soffice.exe` を、変換するファイルのドライブ → カレント → アプリのあるドライブ → C: → 残りの全ドライブの順に探します（PATH は使いません。環境変数 `HANDY_SOFFICE` で直接指定も可）。見つからないときは、置き場所と「新形式で保存し直す」案内を出して失敗にします。変換した旨は「注意」に出ます。
 
 ## 使い方（画面）
 

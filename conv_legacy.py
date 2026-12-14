@@ -5,7 +5,7 @@
 
 LibreOffice の探し方（汎用ファイルビューアと同じ固定パス方式。PATH は使わない）:
     <ドライブ>:\\LibreOfficePortable\\App\\libreoffice\\program\\soffice.exe
-を、カレントドライブ → アプリのあるドライブ → C: のルートの順に探す。
+を、変換するファイルのドライブ → カレント → アプリのあるドライブ → C: → 残りの全ドライブの順に探す。
 環境変数 HANDY_SOFFICE で、soffice.exe を直接指定することもできる。
 
 元のファイルは書き換えない（一時フォルダーへコピーして変換する）。
@@ -26,27 +26,38 @@ REL_PATH = os.path.join("LibreOfficePortable", "App", "libreoffice", "program", 
 TIMEOUT = 180   # 秒。大きな文書でも、これで終わらないなら固まっている
 
 
-def _drives():
-    """探すドライブのルート。カレント → アプリのあるドライブ → C: の順（重複なし）。"""
+def _drives(extra=()):
+    """探すドライブのルート。変換するファイルのあるドライブ → カレント → アプリのあるドライブ →
+    C: → 残りの全ドライブ（A〜Z）の順（重複なし）。
+    exe の起動場所と LibreOffice のあるドライブが違うことは普通にあるので、最後は全部探す。"""
     roots = []
-    for base in (os.getcwd(), os.path.abspath(sys.argv[0] or "."), "C:\\"):
+
+    def add(base):
         drive = os.path.splitdrive(base)[0]
         if drive:
             root = drive.upper() + "\\"
             if root not in roots:
                 roots.append(root)
+
+    for base in list(extra) + [os.getcwd(), os.path.abspath(sys.argv[0] or "."), "C:\\"]:
+        add(base)
+    for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        add(letter + ":\\")
     return roots
 
 
-def find_soffice():
-    """soffice.exe のパス。見つからなければ None。"""
+def find_soffice(near=()):
+    """soffice.exe のパス。見つからなければ None。near は、優先して探すドライブを決める手がかりのパス。"""
     env = os.environ.get("HANDY_SOFFICE")
     if env and os.path.isfile(env):
         return env
-    for root in _drives():
+    for root in _drives(near):
         p = os.path.join(root, REL_PATH)
-        if os.path.isfile(p):
-            return p
+        try:
+            if os.path.isfile(p):
+                return p
+        except OSError:
+            continue
     return None
 
 
@@ -63,7 +74,7 @@ def _not_found(ext):
 def to_modern(path, ext):
     """旧形式を一時フォルダーで新形式へ変換する。(新形式のパス, 一時フォルダー) を返す。
     一時フォルダーは、呼び出し側が使い終えてから消す。"""
-    soffice = find_soffice()
+    soffice = find_soffice(near=(path,))
     if not soffice:
         raise _not_found(ext)
     new = TARGETS[ext]
