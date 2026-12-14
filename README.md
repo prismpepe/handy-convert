@@ -1,6 +1,6 @@
-# HandyConvert（仮称）
+# Handy Convert
 
-HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換する** Handy シリーズ第 6 弾（開発中。名称は未定）。
+HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換する** Handy シリーズ第 6 弾（開発中）。
 
 ## 方針
 
