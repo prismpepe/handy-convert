@@ -2,6 +2,8 @@
 import csv
 import io
 import json
+import os
+import re
 import base64
 
 
@@ -49,6 +51,31 @@ def fence(text, lang=""):
     return "%s%s\n%s\n%s" % (f, lang, text.rstrip("\n"), f)
 
 
+_BULLET_SYM = re.compile(r"^(\s*)[・•●]\s*(?=\S)")
+_BULLET_STAR = re.compile(r"^(\s*)[*+]\s+(?=\S)")
+_HRULE = re.compile(r"^\s*([*+])(\s*\1){2,}\s*$")     # * * * は水平線であって箇条書きではない
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def normalize_bullets(text):
+    """箇条書きの記号（* + ・ • ●）を「- 」にそろえる。(結果, 置き換えた行数)。
+    コードブロックの中は触らない。字下げ（入れ子）はそのまま。"""
+    out, n, fence = [], 0, None
+    for line in text.split("\n"):
+        m = _FENCE.match(line)
+        if m:
+            fence = None if fence == m.group(1) else (fence or m.group(1))
+        elif fence is None and not _HRULE.match(line):
+            new = _BULLET_SYM.sub(r"\1- ", line, count=1)
+            if new == line:
+                new = _BULLET_STAR.sub(r"\1- ", line, count=1)
+            if new != line:
+                n += 1
+                line = new
+        out.append(line)
+    return "\n".join(out), n
+
+
 def convert(path, kind, sink, result, **options):
     with open(path, "rb") as f:
         data = f.read()
@@ -56,6 +83,10 @@ def convert(path, kind, sink, result, **options):
     if "（推定）" in enc:
         result.warnings.append("文字コードを %s と推定しました。文字化けがないか確認してください。" % enc)
     if kind == "text":
+        if options.get("bullets") and os.path.splitext(path)[1].lower() != ".log":
+            text, n = normalize_bullets(text)
+            if n:
+                result.warnings.append("箇条書きの記号 %d 行を「-」にそろえました（* + ・ • ● を置き換え。コードブロックの中は触っていません）。" % n)
         result.markdown = text
     elif kind == "table":
         result.markdown = _table(path, text, result)

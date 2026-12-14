@@ -209,7 +209,7 @@ class Api:
         return self._thread is not None and self._thread.is_alive()
 
     def start(self, options):
-        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only。"""
+        """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only・bullets。"""
         with self._lock:
             if self._running():
                 return {"error": "変換中です。"}
@@ -218,7 +218,8 @@ class Api:
                 return {"error": "変換するファイルがありません。"}
             opt = {"out_dir": str((options or {}).get("out_dir") or ""),
                    "exists": (options or {}).get("exists") if (options or {}).get("exists") in ("rename", "overwrite", "skip") else "rename",
-                   "main_only": bool((options or {}).get("main_only"))}
+                   "main_only": bool((options or {}).get("main_only")),
+                   "bullets": (options or {}).get("bullets") is not False}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
@@ -265,7 +266,7 @@ class Api:
             return
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
         try:
-            r = convert(src, stem=stem, main_only=opt["main_only"])
+            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
@@ -285,6 +286,21 @@ class Api:
             done = sum(1 for it in self._items if it["status"] in ("ok", "ng", "skip"))
             return {"running": self._running(), "done": done, "total": len(self._items),
                     "items": [dict(it) for it in self._items]}
+
+    def convert_pasted(self, text, html, mode, bullets):
+        """貼り付けた内容を Markdown に整えてクリップボードへ入れる。"""
+        import conv_paste
+        try:
+            r, used = conv_paste.paste_to_markdown(str(text or ""), str(html or ""), str(mode or "auto"),
+                                                   bullets=bullets is not False)
+        except ConvertError as e:
+            return {"error": str(e)}
+        except Exception as e:
+            applog.log("貼り付けの変換に失敗: %r" % (e,))
+            return {"error": "貼り付けた内容を変換できませんでした（%s: %s）" % (type(e).__name__, e)}
+        copied = bool(self.copy_text(r.markdown))
+        return {"markdown": r.markdown, "warnings": r.warnings, "used": used, "copied": copied,
+                "has_html": bool(str(html or "").strip()), "has_text": bool(str(text or "").strip())}
 
     def get_markdown(self, index):
         with self._lock:

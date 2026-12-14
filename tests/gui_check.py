@@ -170,6 +170,25 @@ def run():
     prefs = api.get_prefs()
     check('設定が保存される（保存先・同名の扱い・本文だけ）', (prefs.get('exists'), prefs.get('main_only'), prefs.get('out_mode')), ('overwrite', True, 'dir'))
 
+    # ---- 貼り付けから整える（Ctrl+V 相当。実際のクリップボードにも書く）----
+    js("""(() => { const dt = new DataTransfer();
+        dt.setData('text/plain', '手順\\n一つ目\\n二つ目');
+        dt.setData('text/html', '<h2>手順</h2><ul><li>一つ目</li><li>二つ目</li></ul>');
+        document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })(); null""")
+    wait("document.getElementById('pasteOut').value.length > 0", 15)
+    check('貼り付け: 画面のどこでも Ctrl+V → HTML から Markdown（コピー済み）',
+          (js("document.getElementById('dlgPaste').open"), js("document.getElementById('pasteOut').value"),
+           js("document.getElementById('pasteInfo').textContent.includes('コピー済み')")),
+          (True, '## 手順\n\n- 一つ目\n- 二つ目\n', True))
+    js("""(() => { const dt = new DataTransfer();
+        dt.setData('text/plain', '* 一\\n・二\\n');
+        dt.setData('text/html', '<div><span>* 一</span></div>');
+        document.getElementById('pasteIn').dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })(); null""")
+    wait("document.getElementById('pasteOut').value.startsWith('- 一')", 15)
+    check('貼り付け: Markdown の文字は記号をそろえる（枠への貼り付け）',
+          js("document.getElementById('pasteOut').value"), '- 一\n- 二\n')
+    js("document.getElementById('btnPasteClose').click(); null")
+
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
     time.sleep(.6)

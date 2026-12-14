@@ -1,0 +1,60 @@
+"""貼り付けられた内容（クリップボード）を Markdown に整える。
+
+AI チャットの回答をコピーしたとき、クリップボードには次の 2 つが入っていることが多い:
+  ・テキスト: 回答の Markdown（コピーボタン）か、見た目どおりの文字（範囲選択）
+  ・HTML    : 範囲選択でコピーしたときの、描画された見た目
+Markdown の文字列に見えるときはテキストを整え（箇条書きの記号をそろえる）、
+そうでなければ HTML を Markdown に変換する。「自動」が外れたときは、呼び出し側が
+mode で "text" / "html" を指定できる。
+
+注意: エディターからコピーした Markdown のソースにも HTML が付くことがある（色付けの span など）。
+そのため、テキストが Markdown らしければ HTML は使わない。
+"""
+import re
+
+from converter import ConvertError, ImageSink, Result
+
+_MD_HINT = re.compile(r"^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|```|~~~|\|.*\||>\s)", re.M)
+
+
+def looks_markdown(text):
+    return bool(_MD_HINT.search(text or "")) or "**" in (text or "")
+
+
+def paste_to_markdown(text="", html="", mode="auto", bullets=True):
+    """(Result, 使った方法 "text"|"html") を返す。空なら ConvertError。"""
+    text, html = text or "", html or ""
+    if not text.strip() and not html.strip():
+        raise ConvertError("貼り付けるものがありません。コピーしてから Ctrl+V で貼り付けてください。")
+    if mode not in ("auto", "text", "html"):
+        mode = "auto"
+    use = mode
+    if use == "auto":
+        use = "html" if (html.strip() and not looks_markdown(text)) else "text"
+    if use == "html" and not html.strip():
+        use = "text"                       # HTML が付いていなければ、選べるのはテキストだけ
+    if use == "text" and not text.strip():
+        use = "html"
+
+    result = Result()
+    if use == "text":
+        from conv_text import normalize_bullets
+        md = text.replace("\r\n", "\n")
+        if bullets:
+            md, n = normalize_bullets(md)
+            if n:
+                result.warnings.append("箇条書きの記号 %d 行を「-」にそろえました。" % n)
+    else:
+        from conv_html import html_to_markdown
+        # HTML の断片（Windows のクリップボード形式の見出し行 Version: / StartFragment など）を除く
+        frag = re.search(r"<!--StartFragment-->(.*)<!--EndFragment-->", html, re.S)
+        sink = ImageSink("貼り付け")
+        md = html_to_markdown(frag.group(1) if frag else html, sink, result, base_note=False)
+        if sink.images:
+            md = re.sub(r"!\[[^\]]*\]\(貼り付け_images/[^)]*\)\n?", "", md)
+            result.warnings.append("貼り付けに含まれる画像 %d 点は、文字だけの Markdown にできないので省きました。"
+                                   "画像が必要なときは、ファイルにして変換してください。" % len(sink.images))
+        if not md.strip():
+            raise ConvertError("HTML から文字を取り出せませんでした。「テキストとして」を試してください。")
+    result.markdown = md.strip("\n") + "\n"
+    return result, use

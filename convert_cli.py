@@ -45,11 +45,12 @@ def main(argv=None):
     ap.add_argument("-o", "--out", help="出力フォルダ（省略すると、元のファイルと同じ場所）")
     ap.add_argument("--force", action="store_true", help="同名の出力を上書きする")
     ap.add_argument("--main-only", action="store_true", help="HTML は main / article の本文だけにする")
+    ap.add_argument("--bullets", action="store_true", help="Markdown / テキストの箇条書きの記号（* + ・ • ●）を - にそろえる")
     args = ap.parse_args(argv)
     failed = 0
     for src in args.files:
         try:
-            r = convert(src, main_only=args.main_only)
+            r = convert(src, main_only=args.main_only, bullets=args.bullets)
             out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
             print("変換しました: %s（画像 %d 点）" % (out, len(r.images)))
             for w in r.warnings:

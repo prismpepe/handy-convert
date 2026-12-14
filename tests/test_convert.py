@@ -565,3 +565,65 @@ def test_soffice_search_covers_other_drives(monkeypatch):
     roots = conv_legacy._drives(extra=("F:\\docs\\a.xls",))
     assert roots[0] == "F:\\" and roots[1] == "C:\\"
     assert "Z:\\" in roots and len(roots) == len(set(roots))
+
+
+# ---- 箇条書きの記号をそろえる ----
+
+def test_bullets_normalized(tmp_path):
+    src = ("* 一つ目\n+ 二つ目\n・全角の中黒\n  ・ 入れ子の中黒\n    * 入れ子の星\n"
+           "**太字** は触らない\n*強調*も触らない\n* * *\n- すでにハイフン\n"
+           "```\n* コードの中\n・そのまま\n```\n・コードの後\n")
+    f = tmp_path / "a.md"; f.write_bytes(src.encode("utf-8"))
+    r = convert(str(f), bullets=True)
+    assert r.markdown == ("- 一つ目\n- 二つ目\n- 全角の中黒\n  - 入れ子の中黒\n    - 入れ子の星\n"
+                          "**太字** は触らない\n*強調*も触らない\n* * *\n- すでにハイフン\n"
+                          "```\n* コードの中\n・そのまま\n```\n- コードの後\n")
+    assert any("6 行" in w for w in r.warnings)
+
+
+def test_bullets_off_leaves_text(tmp_path):
+    f = tmp_path / "a.md"; f.write_bytes("* 一つ目\n・二つ目\n".encode("utf-8"))
+    assert convert(str(f)).markdown == "* 一つ目\n・二つ目\n"
+    assert not convert(str(f)).warnings
+
+
+def test_bullets_keep_crlf(tmp_path):
+    f = tmp_path / "c.md"; f.write_bytes("* 一\r\n・二\r\n* * *\r\n".encode("utf-8"))
+    assert convert(str(f), bullets=True).markdown == "- 一\r\n- 二\r\n* * *\n"
+
+
+# ---- 貼り付け ----
+
+def test_paste_markdown_text_is_normalized():
+    import conv_paste
+    r, used = conv_paste.paste_to_markdown("## 見出し\r\n* 一\r\n・二\r\n", "<div><span>## 見出し</span></div>")
+    assert used == "text" and r.markdown == "## 見出し\n- 一\n- 二\n"
+
+
+def test_paste_rendered_html_becomes_markdown():
+    import conv_paste
+    html = ("Version:0.9\r\nStartHTML:0\r\n<html><body><!--StartFragment--><h2>手順</h2>"
+            "<ul><li>一つ目</li><li>二つ目</li></ul><p><b>注意</b>です</p><!--EndFragment--></body></html>")
+    r, used = conv_paste.paste_to_markdown("手順\n一つ目\n二つ目\n注意です", html)
+    assert used == "html"
+    assert r.markdown == "## 手順\n\n- 一つ目\n- 二つ目\n\n**注意**です\n"
+
+
+def test_paste_modes_and_empty():
+    import conv_paste
+    r, used = conv_paste.paste_to_markdown("* a", "<ul><li>b</li></ul>", mode="html")
+    assert used == "html" and "- b" in r.markdown
+    r, used = conv_paste.paste_to_markdown("* a", "<ul><li>b</li></ul>", mode="text")
+    assert used == "text" and r.markdown == "- a\n"
+    r, used = conv_paste.paste_to_markdown("", "<p>だけHTML</p>", mode="text")   # テキストが無ければ HTML
+    assert used == "html"
+    with pytest.raises(ConvertError):
+        conv_paste.paste_to_markdown("  ", "")
+
+
+def test_paste_images_are_dropped_with_notice(png):
+    import base64, conv_paste
+    b64 = base64.b64encode(open(png, "rb").read()).decode()
+    r, _ = conv_paste.paste_to_markdown("", "<p>文</p><img src='data:image/png;base64,%s'>" % b64)
+    assert "image" not in r.markdown and "貼り付け_images" not in r.markdown
+    assert any("画像 1 点" in w for w in r.warnings)

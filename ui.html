@@ -79,7 +79,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
     <div id="drop">
       <div class="big">ここに文書をドロップ</div>
       <div>複数のファイルも、フォルダーも、まとめてドロップできます</div>
-      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
+      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnClear">一覧を空にする</button><button id="btnPaste" title="AI チャットなどでコピーしたものを、Markdown に整えます（Ctrl+V でも開きます）">貼り付けから整える...</button></div>
       <div id="kinds"></div>
     </div>
     <div id="list"></div>
@@ -93,6 +93,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
       <legend>変換の設定</legend>
       <div class="line"><span>同じ名前があるとき</span>
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
+      <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
       <label title="HTML の main / article の本文だけにします（メニュー・フッターなどを省きたいとき）"><input type="checkbox" id="mainOnly"> HTML は本文だけにする</label>
     </fieldset>
     <div id="prog"><div id="progbar"></div></div>
@@ -115,6 +116,17 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   </div>
 </div>
 <div id="status"></div>
+<dialog id="dlgPaste" style="max-width:760px">
+  <h2 style="margin:0 0 6px">貼り付けから整える</h2>
+  <p style="margin:0 0 8px;color:var(--muted);font-size:13px">AI チャットなどでコピーしてから、下の枠か、この画面のどこかで <b>Ctrl+V</b> を押してください。整えた Markdown は、そのままクリップボードに入ります。</p>
+  <textarea id="pasteIn" placeholder="ここに貼り付け（Ctrl+V）" spellcheck="false" style="width:100%;height:70px;box-sizing:border-box;resize:vertical"></textarea>
+  <div class="line" style="margin:8px 0"><span>貼り付けの扱い</span>
+    <select id="pasteMode"><option value="auto">自動</option><option value="text">テキストとして（Markdown の文字を整える）</option><option value="html">HTML として（見た目から Markdown を作る）</option></select></div>
+  <div id="pasteInfo" style="font-size:13px"></div>
+  <div id="pasteNotes"></div>
+  <textarea id="pasteOut" readonly spellcheck="false" style="width:100%;height:240px;box-sizing:border-box;font:13px/1.5 Consolas,'BIZ UDGothic',monospace;white-space:pre"></textarea>
+  <div style="text-align:right;margin-top:10px"><button id="btnPasteCopy">もう一度コピー</button> <button id="btnPasteClose">閉じる</button></div>
+</dialog>
 <dialog id="dlgAbout">
   <h2 style="margin-top:0" id="aboutTitle"></h2>
   <p>HTML・Word・Excel・PowerPoint・PDF などの文書を、Markdown に変換します。</p>
@@ -225,12 +237,12 @@ async function showDetail() {
 
 function outOptions() {
   const mode = document.querySelector('input[name=out]:checked').value;
-  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked };
+  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked };
 }
 
 async function savePrefs() {
   const o = outOptions();
-  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only });
+  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets });
 }
 
 $('btnPick').onclick = async () => addResult(await api.pick_files());
@@ -239,7 +251,7 @@ $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
 };
-for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly')) el.onchange = savePrefs;
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets')) el.onchange = savePrefs;
 
 $('btnGo').onclick = async () => {
   const o = outOptions();
@@ -290,9 +302,42 @@ window.addEventListener('pywebviewready', async () => {
   if (prefs.out_mode === 'dir' && prefs.out_dir) document.querySelector('input[name=out][value=dir]').checked = true;
   if (prefs.exists) $('exists').value = prefs.exists;
   $('mainOnly').checked = !!prefs.main_only;
+  $('bullets').checked = prefs.bullets !== false;
   await refresh();
   setStatus('文書をドロップしてください。');
 });
+
+// ---- 貼り付けから整える ----
+let lastPaste = null;
+async function runPaste() {
+  if (!lastPaste) return;
+  const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('bullets').checked);
+  const notes = $('pasteNotes'); notes.innerHTML = '';
+  if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; return; }
+  $('pasteInfo').style.color = '';
+  $('pasteInfo').textContent = (r.used === 'html' ? 'HTML（見た目）から Markdown を作りました。' : 'テキストを Markdown として整えました。')
+    + (r.copied ? ' クリップボードにコピー済みです。' : ' コピーできませんでした。「もう一度コピー」を押してください。');
+  for (const w of r.warnings) { const d = document.createElement('div'); d.className = 'note warn'; d.textContent = w; notes.appendChild(d); }
+  $('pasteOut').value = r.markdown;
+  setStatus(r.copied ? '貼り付けた内容を整えて、クリップボードにコピーしました。' : '整えましたが、コピーできませんでした。', !r.copied);
+}
+function openPaste(e) {
+  const cd = e.clipboardData;
+  lastPaste = { text: cd.getData('text/plain'), html: cd.getData('text/html') };
+  if (!$('dlgPaste').open) $('dlgPaste').showModal();
+  $('pasteIn').value = '';
+  runPaste();
+}
+$('btnPaste').onclick = () => { if (!$('dlgPaste').open) $('dlgPaste').showModal(); $('pasteIn').focus(); };
+$('pasteIn').addEventListener('paste', e => { e.preventDefault(); openPaste(e); });
+document.addEventListener('paste', e => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;   // 入力欄への貼り付けは邪魔しない
+  e.preventDefault(); openPaste(e);
+});
+$('pasteMode').onchange = runPaste;
+$('btnPasteCopy').onclick = async () => { const ok = await api.copy_text($('pasteOut').value); setStatus(ok ? 'クリップボードにコピーしました。' : 'コピーできませんでした。', !ok); };
+$('btnPasteClose').onclick = () => $('dlgPaste').close();
 </script>
 </body>
 </html>
