@@ -308,8 +308,8 @@ class Api:
         applog.log("貼り付けを保存: %s" % path)
         return {"path": path}
 
-    def convert_pasted(self, text, html, mode, bullets, title=""):
-        """貼り付けた内容を Markdown に整えてクリップボードへ入れる。"""
+    def convert_pasted(self, text, html, mode, bullets, title="", autocopy=False):
+        """貼り付けた内容を Markdown に整える。クリップボードへ入れるのは、autocopy が真のときだけ（利用者の選択）。"""
         import conv_paste
         try:
             r, used = conv_paste.paste_to_markdown(str(text or ""), str(html or ""), str(mode or "auto"),
@@ -319,7 +319,7 @@ class Api:
         except Exception as e:
             applog.log("貼り付けの変換に失敗: %r" % (e,))
             return {"error": "貼り付けた内容を変換できませんでした（%s: %s）" % (type(e).__name__, e)}
-        copied = bool(self.copy_text(r.markdown))
+        copied = bool(self.copy_text(r.markdown)) if autocopy is True else None   # None = コピーしていない
         return {"markdown": r.markdown, "warnings": r.warnings, "used": used, "copied": copied,
                 "has_html": bool(str(html or "").strip()), "has_text": bool(str(text or "").strip())}
 

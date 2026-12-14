@@ -176,9 +176,9 @@ def run():
         dt.setData('text/html', '<h2>手順</h2><ul><li>一つ目</li><li>二つ目</li></ul>');
         document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })(); null""")
     wait("document.getElementById('pasteOut').value.length > 0", 15)
-    check('貼り付け: 画面のどこでも Ctrl+V → HTML から Markdown（コピー済み）',
+    check('貼り付け: 画面のどこでも Ctrl+V → HTML から Markdown（既定ではクリップボードを書き換えない）',
           (js("document.getElementById('dlgPaste').open"), js("document.getElementById('pasteOut').value"),
-           js("document.getElementById('pasteInfo').textContent.includes('コピー済み')")),
+           js("document.getElementById('pasteInfo').textContent.includes('書き換えていません')")),
           (True, '## 手順\n\n- 一つ目\n- 二つ目\n', True))
     js("""(() => { const dt = new DataTransfer();
         dt.setData('text/plain', '* 一\\n・二\\n');
@@ -199,6 +199,10 @@ def run():
            (js("runPaste(); null"), time.sleep(1.5), js("document.getElementById('btnPasteOpen').disabled"))[2]),
           (True, True, True))
     check('貼り付け: 「Markdown をコピー」が押せる', (js("document.getElementById('btnPasteCopy').disabled"), js("document.getElementById('btnPasteCopy').textContent")), (False, 'Markdown をコピー'))
+    js("(() => { const c = document.getElementById('pasteAuto'); c.checked = true; c.dispatchEvent(new Event('change')); runPaste(); })(); null")
+    wait("document.getElementById('pasteInfo').textContent.includes('コピーしました')", 15)
+    check('貼り付け: 自動コピーを選んだときだけコピーする', js("document.getElementById('pasteInfo').textContent.includes('クリップボードにコピーしました')"), True)
+    js("(() => { const c = document.getElementById('pasteAuto'); c.checked = false; c.dispatchEvent(new Event('change')); })(); null")
     js("document.getElementById('btnPasteClose').click(); null")
 
     # ---- このアプリについて ----
