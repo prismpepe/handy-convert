@@ -70,7 +70,7 @@ class ImageSink:
 _KINDS = {
     ".html": "html", ".htm": "html", ".xhtml": "html",
     ".mhtml": "mhtml", ".mht": "mhtml",
-    ".eml": "mail",
+    ".eml": "mail", ".msg": "mail",
     ".docx": "docx",
     ".xlsx": "xlsx", ".xlsm": "xlsx",
     ".pptx": "pptx",

@@ -829,3 +829,84 @@ def test_eml_テキストの改行を保つ(tmp_path):
     m = _mail(); m.set_content("田中様\nお世話になっております。\n\n山田 太郎\n株式会社サンプル\n")
     md = convert(_save(tmp_path, m)).markdown
     assert "田中様  \nお世話になっております。\n\n山田 太郎  \n株式会社サンプル" in md     # 段落の最後の行には付けない
+
+
+# ---- メール（.msg）。実物は私的なので、試験用に組み立てた .msg を使う（tests/msgbuilder.py）----
+
+def _msg(tmp_path, name="メール.msg", **kw):
+    import msgbuilder
+    return write(tmp_path, name, msgbuilder.make_msg(**kw))
+
+
+def test_msg_件名と差出人と宛先と日時と本文(tmp_path):
+    ft = (1607900400 + 11644473600) * 10_000_000            # 2020-12-13 23:00:00 UTC（日本時間 12-14 08:00）
+    r = convert(_msg(tmp_path, subject="会議のお知らせ", cc=(("部長", "boss@example.com"),), filetime=ft,
+                     body="来週の会議について。\r\n\r\n署名\r\n株式会社サンプル\r\n"))
+    md = r.markdown
+    assert md.startswith("# 会議のお知らせ\n")
+    assert "- **差出人**: 山田 太郎 (yamada@example.com)" in md
+    assert "- **宛先**: 鈴木 花子 (suzuki@example.com)" in md and "- **Cc**: 部長 (boss@example.com)" in md
+    assert "- **日時**: 2020-12-1" in md
+    assert "---\n\n来週の会議について。" in md and "署名  \n株式会社サンプル" in md
+    assert r.images == {} and r.warnings == []
+
+
+def test_msg_名前が引用符つきのアドレスなら_アドレスだけ(tmp_path):
+    r = convert(_msg(tmp_path, to=(("", "a@example.com"), ("", "b@example.com"))))
+    assert "- **宛先**: a@example.com, b@example.com" in r.markdown
+
+
+def test_msg_ansiの文字列と日本語のコードページ(tmp_path):
+    r = convert(_msg(tmp_path, subject="見積書①", body="丸数字①と㈱を含む本文。", ansi=True, codepage=932))
+    assert r.markdown.startswith("# 見積書①\n") and "丸数字①と㈱を含む本文。" in r.markdown and r.warnings == []
+
+
+def test_msg_添付は原本を取り出す(tmp_path):
+    pdf = b"%PDF-1.4 " + bytes(range(256)) * 40                # 4096 バイトを超える（ミニストリームの外）
+    r = convert(_msg(tmp_path, attachments=[{"name": "見積書 (確定).pdf", "data": pdf, "ctype": "application/pdf"},
+                                            {"name": "小さい.zip", "data": b"PK\x03\x04abc"}]), stem="m")
+    assert r.images["m_attachments/見積書 (確定).pdf"] == pdf and r.images["m_attachments/小さい.zip"] == b"PK\x03\x04abc"
+    assert "- **添付ファイル（2 件）**:" in r.markdown and "[見積書 (確定).pdf](<m_attachments/見積書 (確定).pdf>)" in r.markdown
+
+
+def test_msg_実行形式とhtmlは取り出さない_取り出さない選択(tmp_path):
+    kw = dict(attachments=[{"name": "setup.exe", "data": b"MZ"}, {"name": "請求書.html", "data": b"<script>"},
+                           {"name": "ok.pdf", "data": b"%PDF"}])
+    r = convert(_msg(tmp_path, **kw), stem="m")
+    assert list(r.images) == ["m_attachments/ok.pdf"]
+    assert any("実行できる形式" in w and "setup.exe" in w and "請求書.html" in w for w in r.warnings)
+    r = convert(_msg(tmp_path, **kw), stem="m", attachments=False)
+    assert r.images == {} and any("設定により取り出していません" in w for w in r.warnings)
+
+
+def test_msg_埋め込みメールは名前だけ_取り出せないと知らせる(tmp_path):
+    r = convert(_msg(tmp_path, attachments=[{"name": "転送元.msg", "method": 5}]))
+    assert r.images == {} and "転送元.msg" in r.markdown and any("取り出せない添付が 1 件" in w for w in r.warnings)
+
+
+def test_msg_本文中の画像はhtml版のとき書き出す(tmp_path):
+    import conftest
+    r = convert(_msg(tmp_path, body="", html="<html><body><p>図です</p><img src='cid:fig1'></body></html>",
+                     attachments=[{"name": "fig.png", "data": conftest.png_bytes(), "ctype": "image/png", "cid": "fig1"}]), stem="m")
+    assert any(k.startswith("m_images/") for k in r.images) and "添付" not in r.markdown
+    assert any("HTML 版を変換" in w for w in r.warnings)
+
+
+def test_msg_メールではないものは断る(tmp_path):
+    with pytest.raises(ConvertError):
+        convert(write(tmp_path, "x.msg", "ただのテキスト"))
+    with pytest.raises(ConvertError):
+        convert(write(tmp_path, "y.msg", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600))
+
+
+def test_msg_メール以外の種類は注意(tmp_path):
+    r = convert(_msg(tmp_path, msg_class="IPM.Appointment"))
+    assert any("IPM.Appointment" in w for w in r.warnings)
+
+
+def test_rtf_圧縮の展開(tmp_path):
+    import conv_msg, struct
+    plain = b"{\\rtf1\\ansi hello}"
+    data = struct.pack("<III", len(plain) + 12, len(plain), 0x414C454D) + b"\x00" * 4 + plain          # 圧縮なし（MELA）
+    assert conv_msg.decompress_rtf(data) == plain
+    assert conv_msg.decompress_rtf(b"short") is None

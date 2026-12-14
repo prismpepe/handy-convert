@@ -29,6 +29,7 @@ _DANGEROUS = {
     ".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".msi", ".msp", ".dll", ".cpl", ".jar",
     ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".ps1", ".psm1", ".lnk", ".hta", ".reg",
     ".inf", ".gadget", ".application", ".appref-ms", ".chm", ".iso", ".img", ".vhd",
+    ".html", ".htm", ".xhtml", ".mht", ".mhtml", ".svg",          # ブラウザーで開くと、スクリプトが動く（フィッシングの定番）
 }
 _RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
 
@@ -160,57 +161,97 @@ def _is_textual_body(part):
     return part.get_content_disposition() != "attachment" and not part.get_filename()
 
 
-def convert(path, kind, sink, result, **options):
+class _Att:
+    """添付（または本文中の画像）1 件。data が None のものは、取り出せない（note に理由）。"""
+
+    def __init__(self, name, data, ctype="", cid="", note=""):
+        self.name, self.data, self.ctype, self.cid, self.note = name or "", data, ctype or "", cid or "", note
+
+
+class _Mail:
+    """.eml と .msg の読み込み結果。描画（_render）は、この形だけを見る。"""
+
+    def __init__(self):
+        self.subject = self.frm = self.to = self.cc = self.bcc = self.date = ""
+        self.plain = None          # テキスト版の本文（文字列）。無ければ None
+        self.html = None           # HTML 版の本文（文字列）。無ければ None
+        self.atts = []             # [_Att]
+        self.tnef = 0
+
+
+def _read_eml(path, result):
     with open(path, "rb") as f:
         msg = message_from_binary_file(f, policy=policy.default)
     if not (_hdr(msg, "From") or _hdr(msg, "Subject") or _hdr(msg, "Date") or _hdr(msg, "To")):
         raise ConvertError("メール（.eml）として読めませんでした（From・Subject などの見出しがありません）。")
     if msg.get_content_type() in ("application/pkcs7-mime", "application/x-pkcs7-mime"):
         raise ConvertError("暗号化（S/MIME）されたメールなので、本文を読めません。復号してから開いてください。")
+    m = _Mail()
+    m.subject, m.frm = _hdr(msg, "Subject"), _addresses(msg, "From")
+    m.to, m.cc, m.bcc, m.date = _addresses(msg, "To"), _addresses(msg, "Cc"), _addresses(msg, "Bcc"), _date(msg)
 
     leaves = list(_leaves(msg))
-
-    # ---- 本文を選ぶ（テキスト版を優先。空のときだけ HTML 版）----
     plain = html = None
-    for part, _ in leaves:
+    for part, parent in leaves:
         if _is_textual_body(part):
             if part.get_content_type() == "text/plain" and plain is None:
-                plain = part
+                plain = (part, parent)
             elif part.get_content_type() == "text/html" and html is None:
-                html = part
+                html = (part, parent)
     ptext = ""
     if plain is not None:
-        ptext = _text_of(plain, result, "本文").replace("\r\n", "\n").replace("\r", "\n")
-    use_html = html is not None and not ptext.strip()
+        ptext = _text_of(plain[0], result, "本文").replace("\r\n", "\n").replace("\r", "\n")
+        m.plain = ptext
     used = set()
-    if plain is not None and not use_html:
-        used.add(id(plain))
-    if use_html:
-        used.add(id(html))
-        if plain is not None:
-            used.add(id(plain))            # 空のテキスト版は、添付として扱わない
+    if plain is not None:
+        used.add(id(plain[0]))                # 空のテキスト版も、添付として扱わない
+    if html is not None and (not ptext.strip() or html[1] == "multipart/alternative"):
+        used.add(id(html[0]))                 # もう一方の版（alternative）か、テキスト版が空のときの本文
+        m.html = _text_of(html[0], result, "本文（HTML）")
 
-    # ---- 本文中の画像（cid で指される）----
-    cid_data = {}
-    for part, _ in leaves:
+    n_extra = 0
+    for part, parent in leaves:
+        if id(part) in used:
+            continue
+        ct = part.get_content_type()
+        if ct == "message/rfc822":
+            inner = part.get_payload()
+            inner = inner[0] if inner else None
+            data = inner.as_bytes() if inner is not None else b""
+            subj = _hdr(inner, "Subject") if inner is not None else ""
+            name = (part.get_filename() or "") or ((subj or "転送されたメール") + ".eml")
+        else:
+            data = part.get_payload(decode=True) or b""
+            try:
+                name = part.get_filename() or ""
+            except Exception:
+                name = ""
+            if not name and _is_textual_body(part):
+                n_extra += 1
+                name = "本文の続き-%d%s" % (n_extra, mimetypes.guess_extension(ct) or ".txt")
         cid = (part.get("Content-ID") or "").strip().strip("<>")
-        if cid and part.get_content_maintype() == "image":
-            data = part.get_payload(decode=True)
-            if data:
-                cid_data[cid] = (part, "data:%s;base64,%s" % (part.get_content_type(), base64.b64encode(data).decode("ascii")))
+        m.atts.append(_Att(name, data, ct, cid if part.get_content_maintype() == "image" else ""))
+    return m
+
+
+def _render(m, sink, result, options):
+    """_Mail を Markdown にする。本文はテキスト版を優先（空のときだけ HTML）。添付は原本を取り出してリンクする。"""
+    ptext = (m.plain or "")
+    use_html = m.html is not None and not ptext.strip()
+
+    cid_map = {a.cid: a for a in m.atts if a.cid and a.data}
     embedded = set()
 
-    # ---- 本文を Markdown に ----
     if use_html:
-        htext = _text_of(html, result, "本文（HTML）")
-        soup = BeautifulSoup(htext, "lxml")
+        soup = BeautifulSoup(m.html, "lxml")
         remote = 0
         for img in soup.find_all("img"):
             src = (img.get("src") or "").strip()
-            if src.lower().startswith("cid:") and src[4:].strip("<>") in cid_data:
-                part, uri = cid_data[src[4:].strip("<>")]
-                img["src"] = uri
-                embedded.add(id(part))
+            key = src[4:].strip("<>") if src.lower().startswith("cid:") else None
+            if key is not None and key in cid_map:
+                a = cid_map[key]
+                img["src"] = "data:%s;base64,%s" % (a.ctype or "image/png", base64.b64encode(a.data).decode("ascii"))
+                embedded.add(id(a))
             elif re.match(r"^(https?:)?//", src, re.I):
                 remote += 1
                 img.decompose()
@@ -225,65 +266,49 @@ def convert(path, kind, sink, result, **options):
             if n:
                 result.warnings.append("箇条書きの記号 %d 行を「-」にそろえました（* + ・ • ● を置き換え）。" % n)
         body = _keep_line_breaks(body)
-        if html is not None and plain is not None:
-            low = _text_of(html, result, "本文（HTML）").lower()
+        if m.html is not None and m.plain is not None:
+            low = m.html.lower()
             if "<table" in low or "<img" in low:
                 result.warnings.append("テキスト版の本文を使いました。HTML 版にある表・画像は反映していません（必要なら、HTML 版を保存して変換してください）。")
     body = body.strip("\n")
+    real_atts = [a for a in m.atts if id(a) not in embedded]
     if not body.strip():
-        result.warnings.append("本文がありません（添付ファイルだけのメールです）。" if any(not _is_textual_body(p) for p, _ in leaves)
-                               else "本文がありません。")
+        result.warnings.append("本文がありません（添付ファイルだけのメールです）。" if real_atts else "本文がありません。")
 
     # ---- 添付ファイル（Markdown にはせず、原本を取り出す）----
     extract = options.get("attachments", True) is not False
-    items, blocked, tnef, n_extra = [], [], 0, 0
-    for part, parent in leaves:
-        if id(part) in used or id(part) in embedded:
-            continue
-        ct = part.get_content_type()
-        if _is_textual_body(part) and parent == "multipart/alternative":
-            continue                      # 使わなかった、もう一方の版
-        if ct == "message/rfc822":
-            inner = part.get_payload()
-            inner = inner[0] if inner else None
-            data = inner.as_bytes() if inner is not None else b""
-            subj = _hdr(inner, "Subject") if inner is not None else ""
-            name = (part.get_filename() or "") or ((subj or "転送されたメール") + ".eml")
-        else:
-            data = part.get_payload(decode=True) or b""
-            try:
-                name = part.get_filename() or ""
-            except Exception:
-                name = ""
-            if not name:
-                if _is_textual_body(part):
-                    n_extra += 1
-                    name = "本文の続き-%d%s" % (n_extra, mimetypes.guess_extension(ct) or ".txt")
-                else:
-                    name = "添付-%d%s" % (len(items) + 1, mimetypes.guess_extension(ct) or ".bin")
+    items, blocked, tnef = [], [], m.tnef
+    for a in real_atts:
+        name = a.name
+        if not name:
+            name = "添付-%d%s" % (len(items) + 1, mimetypes.guess_extension(a.ctype) or ".bin")
         name = _safe_name(name, "添付-%d" % (len(items) + 1))
         ext = "." + name.rpartition(".")[2].lower() if "." in name else ""
-        if ct in ("application/ms-tnef", "application/vnd.ms-tnef") or name.lower() == "winmail.dat":
+        if a.ctype in ("application/ms-tnef", "application/vnd.ms-tnef") or name.lower() == "winmail.dat":
             tnef += 1
-        if ext in _DANGEROUS:
+        size = len(a.data) if a.data is not None else 0
+        if a.data is None:
+            items.append((name, size, None, a.note or "取り出せません"))
+        elif ext in _DANGEROUS:
             blocked.append(name)
-            items.append((name, len(data), None, "危険な形式のため取り出していません"))
+            items.append((name, size, None, "危険な形式のため取り出していません"))
         elif not extract:
-            items.append((name, len(data), None, "取り出していません"))
+            items.append((name, size, None, "取り出していません"))
         else:
-            items.append((name, len(data), sink.add_file(data, name), ""))
+            items.append((name, size, sink.add_file(a.data, name), ""))
     if blocked:
         result.warnings.append("実行できる形式の添付ファイル %d 件は、取り出していません（%s）。" % (len(blocked), "、".join(blocked)))
+    noext = [n for n, _, rel, note in items if rel is None and note not in ("取り出していません", "危険な形式のため取り出していません")]
+    if noext:
+        result.warnings.append("取り出せない添付が %d 件あります（%s）。" % (len(noext), "、".join(noext)))
     if items and not extract:
         result.warnings.append("添付ファイル %d 件は、設定により取り出していません。" % len(items))
     if tnef:
         result.warnings.append("winmail.dat（TNEF 形式）の添付があります。中身（本文の書式・添付）は展開していません。")
 
     # ---- 組み立て ----
-    subject = _hdr(msg, "Subject") or "（件名なし）"
-    lines = ["# %s" % subject, ""]
-    for label, value in (("差出人", _addresses(msg, "From")), ("宛先", _addresses(msg, "To")), ("Cc", _addresses(msg, "Cc")),
-                         ("Bcc", _addresses(msg, "Bcc")), ("日時", _date(msg))):
+    lines = ["# %s" % (m.subject or "（件名なし）"), ""]
+    for label, value in (("差出人", m.frm), ("宛先", m.to), ("Cc", m.cc), ("Bcc", m.bcc), ("日時", m.date)):
         if value:
             lines.append("- **%s**: %s" % (label, value))
     if items:
@@ -292,6 +317,15 @@ def convert(path, kind, sink, result, **options):
             if rel:
                 lines.append("  - [%s](%s)（%s）" % (name, _link(rel), _size(size)))
             else:
-                lines.append("  - %s（%s。%s）" % (name, _size(size), note))
+                lines.append("  - %s（%s。%s）" % (name, _size(size), note) if size else "  - %s（%s）" % (name, note))
     lines += ["", "---", "", body]
     result.markdown = "\n".join(lines)
+
+
+def convert(path, kind, sink, result, **options):
+    if path.lower().endswith(".msg"):
+        import conv_msg
+        mail = conv_msg.read_msg(path, result, _Mail, _Att, _decode_bytes)
+    else:
+        mail = _read_eml(path, result)
+    _render(mail, sink, result, options)

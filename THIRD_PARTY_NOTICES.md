@@ -14,6 +14,7 @@ Handy Convert は、次の部品を使っています。いずれも、配布・
 | python-pptx | PowerPoint（.pptx）の読み取り | MIT |
 | pdfminer.six | PDF の文字と罫線の読み取り | MIT |
 | chardet | 文字コードの推定 | 0BSD |
+| olefile | Outlook のメール（.msg）の読み取り | BSD-2-Clause |
 | Pillow | 画像の扱い（python-pptx が使う） | MIT-CMYK（HPND） |
 
 同梱しないもの（任意）: **LibreOffice**（MPL-2.0 ほか）。旧 Office（.doc .xls .ppt）を読むときだけ、利用者が別に用意した LibreOffice Portable を、外部のプログラムとして呼び出します。このアプリには含めていません。

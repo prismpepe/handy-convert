@@ -31,7 +31,7 @@ Python と pywebview で作り（Microsoft Edge の WebView2 の中で動きま�
 | Word | .docx |
 | Excel | .xlsx .xlsm |
 | PowerPoint | .pptx |
-| メール | .eml（添付ファイルは原本を取り出してリンク） |
+| メール | .eml .msg（添付ファイルは原本を取り出してリンク） |
 | 旧 Office（LibreOffice Portable で新形式へ変換してから読む） | .doc .xls .ppt |
 | PDF（文字の層があるもの） | .pdf |
 | 表・JSON・Jupyter・テキスト | .csv .tsv .json .ipynb .txt .md |

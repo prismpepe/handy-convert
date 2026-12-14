@@ -7,5 +7,6 @@ openpyxl
 python-pptx
 pdfminer.six
 chardet
+olefile
 pyinstaller
 pytest

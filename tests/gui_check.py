@@ -82,6 +82,11 @@ def make_samples():
     os.makedirs(os.path.join(work, 'mail'))              # 他の検査の件数に混ざらないよう、別の場所に置く
     with open(os.path.join(work, 'mail', 'mail.eml'), 'wb') as f:
         f.write(m.as_bytes())
+    import msgbuilder                                    # Outlook の .msg（組み立てた見本）
+    with open(os.path.join(work, 'mail', 'outlook.msg'), 'wb') as f:
+        f.write(msgbuilder.make_msg(subject='日程の調整', body='ご都合をお知らせください。\r\n',
+                                    attachments=[{'name': '候補日.xlsx', 'data': b'PK\x03\x04xlsx', 'ctype': 'application/vnd.ms-excel'},
+                                                 {'name': 'run.exe', 'data': b'MZ'}]))
     return d
 
 
@@ -170,9 +175,9 @@ def run():
           (len([f for f in os.listdir(out) if f.endswith('.md')]), 'メニュー' in open(os.path.join(out, 'a.md'), encoding='utf-8').read()), (5, False))
 
     # ---- メール（.eml）: 添付の原本を取り出す／取り出さない ----
-    def mail_run(extract):
+    def mail_run(extract, name='mail.eml'):
         js("document.getElementById('attachments').checked = %s; null" % ('true' if extract else 'false'))
-        js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); document.getElementById('btnGo').click(); })(); null" % _json.dumps([os.path.join(work, 'mail', 'mail.eml')]))
+        js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); document.getElementById('btnGo').click(); })(); null" % _json.dumps([os.path.join(work, 'mail', name)]))
         wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60)
         time.sleep(.5)
     js("document.getElementById('status').textContent = ''; null")
@@ -193,6 +198,15 @@ def run():
     mail_run(False)
     check('メール: 「取り出す」を外すと、取り出さず、一覧に名前だけ残る',
           (os.path.isdir(att), '取り出していません' in open(os.path.join(out, 'mail.md'), encoding='utf-8').read()), (False, True))
+    js("document.getElementById('status').textContent = ''; null")
+    mail_run(True, 'outlook.msg')
+    att2 = os.path.join(out, 'outlook_attachments')
+    check('メール(.msg): 添付の原本が取り出され、実行形式は取り出されない',
+          (sorted(os.listdir(att2)) if os.path.isdir(att2) else None), ['候補日.xlsx'])
+    md2 = open(os.path.join(out, 'outlook.md'), encoding='utf-8').read()
+    check('メール(.msg): 件名・差出人・添付・本文が Markdown に入り、画面に「メール」と出る',
+          ('# 日程の調整' in md2, '山田 太郎 (yamada@example.com)' in md2, '候補日.xlsx' in md2, 'ご都合をお知らせください。' in md2,
+           js("document.querySelector('#list .row').textContent.includes('メール')")), (True,) * 5)
     js("document.getElementById('attachments').checked = true; null")
     js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); })(); null" % _json.dumps([os.path.join(src, 'a.html'), os.path.join(src, 'c.pdf')]))
     time.sleep(.5)                                       # 次の検査のために、一覧を元の 2 件に戻す

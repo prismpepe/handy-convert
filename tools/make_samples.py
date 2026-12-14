@@ -63,6 +63,12 @@ with open(os.path.join(d, "スキャン.pdf"), "rb") as f:
     mm.add_attachment(f.read(), maintype="application", subtype="pdf", filename="議事録（スキャン）.pdf")
 with open(os.path.join(d, "定例会議のお知らせ.eml"), "wb") as f:
     f.write(mm.as_bytes())
+# Outlook の .msg（組み立てた見本。実物は私的なので使わない）
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests"))
+import msgbuilder   # noqa: E402
+with open(os.path.join(d, "見積の依頼.msg"), "wb") as f:
+    f.write(msgbuilder.make_msg(subject="見積の依頼", body="お世話になっております。\r\n見積書をお送りください。\r\n\r\n山田 太郎\r\n株式会社サンプル\r\n",
+                                attachments=[{"name": "仕様書.pdf", "data": open(os.path.join(d, "スキャン.pdf"), "rb").read(), "ctype": "application/pdf"}]))
 # 旧 Office（LibreOffice Portable があるときだけ）
 import conv_legacy, subprocess, tempfile   # noqa: E402
 so = conv_legacy.find_soffice()
