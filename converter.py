@@ -55,6 +55,7 @@ class ImageSink:
 # 拡張子 → 変換の関数名（読み込みは遅らせる。使わない形式の部品を読まないため）
 _KINDS = {
     ".html": "html", ".htm": "html", ".xhtml": "html",
+    ".mhtml": "mhtml", ".mht": "mhtml",
     ".docx": "docx",
     ".xlsx": "xlsx", ".xlsm": "xlsx",
     ".pptx": "pptx",
@@ -109,6 +110,8 @@ def convert(path, **options):
     try:
         if kind == "html":
             import conv_html as m
+        elif kind == "mhtml":
+            import conv_mhtml as m
         elif kind == "docx":
             import conv_docx as m
         elif kind == "xlsx":

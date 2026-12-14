@@ -14,6 +14,7 @@ HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換
 | 形式 | 拡張子 |
 | --- | --- |
 | HTML | .html .htm .xhtml |
+| MHTML（ブラウザーの単一ファイル保存） | .mhtml .mht |
 | Word | .docx |
 | Excel | .xlsx .xlsm |
 | PowerPoint | .pptx |

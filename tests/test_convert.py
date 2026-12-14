@@ -522,3 +522,36 @@ def test_legacy_doc_via_libreoffice(tmp_path):
     r = convert(str(tmp_path / "s.doc"))
     assert "旧形式の見出し" in r.markdown and "本文です。" in r.markdown
     assert any("LibreOffice" in w for w in r.warnings)
+
+
+# ---- MHTML ----
+
+def _mhtml(tmp_path, png_data):
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    from email.mime.image import MIMEImage
+    m = MIMEMultipart("related")
+    html = ("<html><head><meta charset='utf-8'></head><body><h1>保存したページ</h1>"
+            "<p>本文です。</p><img src='pic.png' alt='図'><img src='cid:abc'>"
+            "<img src='gone.png'></body></html>")
+    h = MIMEText(html, "html", "utf-8"); h["Content-Location"] = "https://example.com/dir/page.html"
+    m.attach(h)
+    a = MIMEImage(png_data, "png"); a["Content-Location"] = "https://example.com/dir/pic.png"; m.attach(a)
+    b = MIMEImage(png_data, "png"); b["Content-ID"] = "<abc>"; m.attach(b)
+    f = tmp_path / "保存.mhtml"; f.write_bytes(m.as_bytes())
+    return str(f)
+
+
+def test_mhtml(tmp_path):
+    r = convert(_mhtml(tmp_path, conftest.png_bytes()))
+    assert "# 保存したページ" in r.markdown and "本文です。" in r.markdown
+    assert len(r.images) == 2                       # Content-Location と cid の2点
+    assert "data:image" not in r.markdown
+    assert any("実体が見つからない画像が 1 点" in w for w in r.warnings)
+    assert r.markdown.startswith("<!-- 元のページ: https://example.com/dir/page.html -->")
+
+
+def test_mhtml_broken(tmp_path):
+    f = tmp_path / "x.mht"; f.write_bytes("ただのテキスト".encode("utf-8"))
+    with pytest.raises(ConvertError):
+        convert(str(f))
