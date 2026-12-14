@@ -120,6 +120,8 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   <h2 style="margin:0 0 6px">貼り付けから整える</h2>
   <p style="margin:0 0 8px;color:var(--muted);font-size:13px">AI チャットなどでコピーしてから、下の枠か、この画面のどこかで <b>Ctrl+V</b> を押してください。整えた Markdown は、そのままクリップボードに入ります。</p>
   <textarea id="pasteIn" placeholder="ここに貼り付け（Ctrl+V）" spellcheck="false" style="width:100%;height:70px;box-sizing:border-box;resize:vertical"></textarea>
+  <div class="line" style="margin:8px 0 4px"><span style="width:6.5em">表題</span><input type="text" id="pasteTitle" placeholder="（省略可）入れると、先頭に「# 表題」を付けます" style="flex:1"></div>
+  <div class="line" style="margin:0 0 8px"><span style="width:6.5em">ファイル名</span><input type="text" id="pasteName" placeholder="（省略時は表題。表題も無ければ日時）" style="flex:1"><span style="color:var(--muted)">.md</span></div>
   <div class="line" style="margin:8px 0"><span>貼り付けの扱い</span>
     <select id="pasteMode"><option value="auto">自動</option><option value="text">テキストとして（Markdown の文字を整える）</option><option value="html">HTML として（見た目から Markdown を作る）</option></select></div>
   <div id="pasteInfo" style="font-size:13px"></div>
@@ -311,7 +313,7 @@ window.addEventListener('pywebviewready', async () => {
 let lastPaste = null;
 async function runPaste() {
   if (!lastPaste) return;
-  const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('bullets').checked);
+  const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('bullets').checked, $('pasteTitle').value);
   const notes = $('pasteNotes'); notes.innerHTML = '';
   if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; $('btnPasteSave').disabled = true; return; }
   $('pasteInfo').style.color = '';
@@ -336,9 +338,11 @@ document.addEventListener('paste', e => {
   e.preventDefault(); openPaste(e);
 });
 $('pasteMode').onchange = runPaste;
+let titleTimer = null;
+$('pasteTitle').oninput = () => { clearTimeout(titleTimer); titleTimer = setTimeout(runPaste, 350); };   // 表題を変えたら、整えた結果とコピーも作り直す
 $('btnPasteCopy').onclick = async () => { const ok = await api.copy_text($('pasteOut').value); setStatus(ok ? 'クリップボードにコピーしました。' : 'コピーできませんでした。', !ok); };
 $('btnPasteSave').onclick = async () => {
-  const r = await api.save_pasted($('pasteOut').value);
+  const r = await api.save_pasted($('pasteOut').value, $('pasteName').value.trim() || $('pasteTitle').value.trim());
   if (r.cancel) return;
   if (r.error) { setStatus(r.error, true); $('pasteInfo').textContent = r.error; return; }
   $('pasteInfo').textContent = '保存しました: ' + r.path;

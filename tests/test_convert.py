@@ -634,3 +634,13 @@ def test_save_markdown(tmp_path):
     p = conv_paste.save_markdown(str(tmp_path / "出力"), "## 見出し\n- 一\n")
     assert p.endswith("出力.md")
     assert open(p, "rb").read() == "## 見出し\n- 一\n".encode("utf-8")        # BOM なし・LF のまま
+
+
+def test_paste_title_and_filename():
+    import conv_paste
+    r, _ = conv_paste.paste_to_markdown("* 一\n", "", title="  理事会  メモ ")
+    assert r.markdown == "# 理事会 メモ\n\n- 一\n"
+    r, _ = conv_paste.paste_to_markdown("# 理事会 メモ\n* 一\n", "", title="理事会 メモ")
+    assert r.markdown.count("# 理事会 メモ") == 1            # 同じ見出しは重ねない
+    assert conv_paste.safe_filename('理事会: 議事/メモ?.md') == "理事会 議事メモ"
+    assert conv_paste.safe_filename("CON") == "貼り付け" and conv_paste.safe_filename("  ..  ") == "貼り付け"

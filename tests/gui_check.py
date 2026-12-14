@@ -188,6 +188,11 @@ def run():
     check('貼り付け: Markdown の文字は記号をそろえる（枠への貼り付け）',
           js("document.getElementById('pasteOut').value"), '- 一\n- 二\n')
     check('貼り付け: 結果が出たら「ファイルに保存」が押せる（OS のダイアログは開かない）', js("document.getElementById('btnPasteSave').disabled"), False)
+    js("(() => { const t = document.getElementById('pasteTitle'); t.value = '理事会メモ'; t.dispatchEvent(new Event('input')); })(); null")
+    wait("document.getElementById('pasteOut').value.startsWith('# 理事会メモ')", 15)
+    check('貼り付け: 表題を入れると先頭に見出しが付く（コピーも作り直す）',
+          js("document.getElementById('pasteOut').value"), '# 理事会メモ\n\n- 一\n- 二\n')
+    js("document.getElementById('pasteTitle').value = ''; null")
     js("document.getElementById('btnPasteClose').click(); null")
 
     # ---- このアプリについて ----

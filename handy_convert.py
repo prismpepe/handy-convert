@@ -287,7 +287,7 @@ class Api:
             return {"running": self._running(), "done": done, "total": len(self._items),
                     "items": [dict(it) for it in self._items]}
 
-    def save_pasted(self, markdown):
+    def save_pasted(self, markdown, filename=""):
         """貼り付けから整えた Markdown を、名前を付けて保存する。"""
         import conv_paste
         import time
@@ -296,7 +296,8 @@ class Api:
         out_dir = settings.load().get("prefs", {}).get("out_dir") or None
         if out_dir and not os.path.isdir(out_dir):
             out_dir = None
-        name = "貼り付け_%s.md" % time.strftime("%Y%m%d_%H%M%S")
+        base = conv_paste.safe_filename(filename, "貼り付け_%s" % time.strftime("%Y%m%d_%H%M%S"))
+        name = base + ".md"
         path = dialogs.pick_save(out_dir, name, "md")
         if not path:
             return {"cancel": True}
@@ -307,12 +308,12 @@ class Api:
         applog.log("貼り付けを保存: %s" % path)
         return {"path": path}
 
-    def convert_pasted(self, text, html, mode, bullets):
+    def convert_pasted(self, text, html, mode, bullets, title=""):
         """貼り付けた内容を Markdown に整えてクリップボードへ入れる。"""
         import conv_paste
         try:
             r, used = conv_paste.paste_to_markdown(str(text or ""), str(html or ""), str(mode or "auto"),
-                                                   bullets=bullets is not False)
+                                                   bullets=bullets is not False, title=str(title or ""))
         except ConvertError as e:
             return {"error": str(e)}
         except Exception as e:

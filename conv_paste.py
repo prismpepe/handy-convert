@@ -21,7 +21,7 @@ def looks_markdown(text):
     return bool(_MD_HINT.search(text or "")) or "**" in (text or "")
 
 
-def paste_to_markdown(text="", html="", mode="auto", bullets=True):
+def paste_to_markdown(text="", html="", mode="auto", bullets=True, title=""):
     """(Result, 使った方法 "text"|"html") を返す。空なら ConvertError。"""
     text, html = text or "", html or ""
     if not text.strip() and not html.strip():
@@ -56,7 +56,15 @@ def paste_to_markdown(text="", html="", mode="auto", bullets=True):
                                    "画像が必要なときは、ファイルにして変換してください。" % len(sink.images))
         if not md.strip():
             raise ConvertError("HTML から文字を取り出せませんでした。「テキストとして」を試してください。")
-    result.markdown = md.strip("\n") + "\n"
+    md = md.strip("\n") + "\n"
+    title = " ".join((title or "").split())
+    if title:
+        first = next((l for l in md.split("\n") if l.strip()), "")
+        if first.strip() == "# " + title:
+            pass                               # 同じ見出しが既にあるときは重ねない
+        else:
+            md = "# %s\n\n%s" % (title, md)
+    result.markdown = md
     return result, use
 
 
@@ -68,3 +76,17 @@ def save_markdown(path, markdown):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(markdown)
     return path
+
+
+_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
+
+
+def safe_filename(name, default="貼り付け"):
+    """Windows のファイル名に使えない文字を除く（全角の記号に置き換えず、取り除く）。拡張子 .md は付けない。"""
+    name = _BAD.sub("", name or "").strip().rstrip(". ")
+    if name.lower().endswith(".md"):
+        name = name[:-3].rstrip(". ")
+    if not name or name.upper() in _RESERVED:
+        name = default
+    return name[:120]
