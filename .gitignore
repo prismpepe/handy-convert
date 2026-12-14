@@ -4,3 +4,4 @@ build/
 dist/
 *.log
 .pytest_cache/
+CLAUDE.md
