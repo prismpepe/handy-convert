@@ -20,9 +20,17 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 select, input[type=text] { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
 #head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
 #head h1 { font-size: 16px; margin: 0; flex: 1; }
-#main { flex: 1; min-height: 0; display: flex; }
-#left { flex: none; width: 430px; min-width: 330px; border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 12px; gap: 10px; overflow: auto; }
-#right { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 16px; gap: 8px; }
+#main, #mainPaste { flex: 1; min-height: 0; display: flex; }
+#left, #pleft { flex: none; width: 430px; min-width: 330px; border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 12px; gap: 10px; overflow: auto; }
+#right, #pright { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 16px; gap: 8px; }
+#tabs { display: flex; gap: 8px; padding: 8px 14px 0; border-bottom: 1px solid var(--border); background: var(--panel); }
+.tab { border-bottom: none; border-radius: 8px 8px 0 0; padding: 7px 20px; font-weight: 600; margin-bottom: -1px; }
+.tab.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.tab.sel:hover { border-color: var(--accent); }
+#pasteIn { width: 100%; height: 110px; resize: vertical; border: 2px dashed var(--border); border-radius: 10px; background: var(--panel); padding: 10px; text-align: center; }
+#pasteIn:focus { border-color: var(--accent); outline: none; }
+#pasteInfo { font-size: 13px; color: var(--muted); word-break: break-all; }
+#pasteOut { flex: 1; min-height: 160px; width: 100%; resize: none; font: 13px/1.5 Consolas, "BIZ UDGothic", monospace; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; white-space: pre; }
 #drop { border: 2px dashed var(--border); border-radius: 10px; padding: 14px 10px; text-align: center; color: var(--muted); background: var(--panel); }
 #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--fg); }
 #drop .big { font-size: 16px; font-weight: 600; color: var(--fg); }
@@ -74,12 +82,16 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   <h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">文書を Markdown に変換する</span></h1>
   <button id="btnAbout">このアプリについて</button>
 </div>
+<div id="tabs">
+  <button class="tab sel" id="tabFiles" data-tab="files">ファイルから変換</button>
+  <button class="tab" id="tabPaste" data-tab="paste">クリップボードから変換</button>
+</div>
 <div id="main">
   <div id="left">
     <div id="drop">
       <div class="big">ここに文書をドロップ</div>
       <div>複数のファイルも、フォルダーも、まとめてドロップできます</div>
-      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnClear">一覧を空にする</button><button id="btnPaste" title="AI チャットなどでコピーしたものを、Markdown に整えます（Ctrl+V でも開きます）">貼り付けから整える...</button></div>
+      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
       <div id="kinds"></div>
     </div>
     <div id="list"></div>
@@ -93,7 +105,6 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
       <legend>変換の設定</legend>
       <div class="line"><span>同じ名前があるとき</span>
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
-      <label title="Ctrl+V で貼り付けて整えたとき、結果を自動でクリップボードにコピーします。オフのときは、「Markdown をコピー」を押したときだけコピーします（既定はオフ）"><input type="checkbox" id="pasteAuto"> 貼り付けて整えたら、自動でコピーする</label>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
       <label title="HTML の main / article の本文だけにします（メニュー・フッターなどを省きたいとき）"><input type="checkbox" id="mainOnly"> HTML は本文だけにする</label>
     </fieldset>
@@ -116,21 +127,32 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
     </div>
   </div>
 </div>
+<div id="mainPaste" hidden>
+  <div id="pleft">
+    <textarea id="pasteIn" placeholder="コピーしてから、この画面で Ctrl+V を押してください&#10;（AI チャットの回答など）" spellcheck="false"></textarea>
+    <fieldset>
+      <legend>保存の設定</legend>
+      <div class="line" style="margin:3px 0"><span style="width:6.5em">表題</span><input type="text" id="pasteTitle" placeholder="（省略可）先頭に「# 表題」を付けます" style="flex:1;min-width:0"></div>
+      <div class="line" style="margin:3px 0"><span style="width:6.5em">ファイル名</span><input type="text" id="pasteName" placeholder="（省略時は表題、無ければ日時）" style="flex:1;min-width:0"><span style="color:var(--muted)">.md</span></div>
+    </fieldset>
+    <fieldset>
+      <legend>整え方</legend>
+      <div class="line" style="margin:3px 0"><span>貼り付けの扱い</span>
+        <select id="pasteMode" style="flex:1;min-width:0"><option value="auto">自動</option><option value="text">テキストとして（Markdown の文字を整える）</option><option value="html">HTML として（見た目から Markdown を作る）</option></select></div>
+      <label title="Markdown の文字を整えるとき、箇条書きの記号（* + ・ • ●）を「-」にそろえます（コードブロックの中は触りません）"><input type="checkbox" id="pasteBullets" checked> 箇条書きの記号を - にそろえる</label>
+      <label title="オフのときは、「Markdown をコピー」を押したときだけ、クリップボードに入れます（既定はオフ）"><input type="checkbox" id="pasteAuto"> 整えたら、自動でクリップボードにコピーする</label>
+    </fieldset>
+    <div style="font-size:12.5px;color:var(--muted);line-height:1.6">範囲選択でコピーした Web ページ（AI チャットの画面など）は、見た目から Markdown を作ります。判定が外れたときは「貼り付けの扱い」で切り替えられます。画像は文字だけの Markdown にできないので、省いて注意に出します。</div>
+  </div>
+  <div id="pright">
+    <div id="rhead"><span class="title"></span>
+      <button id="btnPasteCopy" disabled>Markdown をコピー</button><button id="btnPasteSave" disabled>ファイルに保存...</button><button id="btnPasteOpen" disabled title="保存したファイルを、関連付けたアプリ（Editor など）で開きます">Markdown を開く</button><button id="btnPasteReveal" disabled>場所を開く</button></div>
+    <div id="pasteInfo">貼り付けると、ここに整えた Markdown が出ます。</div>
+    <div id="pasteNotes"></div>
+    <textarea id="pasteOut" readonly spellcheck="false"></textarea>
+  </div>
+</div>
 <div id="status"></div>
-<dialog id="dlgPaste" style="max-width:760px">
-  <h2 style="margin:0 0 6px">貼り付けから整える</h2>
-  <p style="margin:0 0 8px;color:var(--muted);font-size:13px">AI チャットなどでコピーしてから、下の枠か、この画面のどこかで <b>Ctrl+V</b> を押してください。整えた Markdown は、そのままクリップボードに入ります。</p>
-  <textarea id="pasteIn" placeholder="ここに貼り付け（Ctrl+V）" spellcheck="false" style="width:100%;height:70px;box-sizing:border-box;resize:vertical"></textarea>
-  <div class="line" style="margin:8px 0 4px"><span style="width:6.5em">表題</span><input type="text" id="pasteTitle" placeholder="（省略可）入れると、先頭に「# 表題」を付けます" style="flex:1"></div>
-  <div class="line" style="margin:0 0 8px"><span style="width:6.5em">ファイル名</span><input type="text" id="pasteName" placeholder="（省略時は表題。表題も無ければ日時）" style="flex:1"><span style="color:var(--muted)">.md</span></div>
-  <div class="line" style="margin:8px 0"><span>貼り付けの扱い</span>
-    <select id="pasteMode"><option value="auto">自動</option><option value="text">テキストとして（Markdown の文字を整える）</option><option value="html">HTML として（見た目から Markdown を作る）</option></select></div>
-  <div style="margin:0 0 6px;font-size:12.5px;color:var(--muted)">クリップボードへのコピーは「Markdown をコピー」で行います（自動でコピーするかどうかは、左の「変換の設定」で選べます）。</div>
-  <div id="pasteInfo" style="font-size:13px"></div>
-  <div id="pasteNotes"></div>
-  <textarea id="pasteOut" readonly spellcheck="false" style="width:100%;height:240px;box-sizing:border-box;font:13px/1.5 Consolas,'BIZ UDGothic',monospace;white-space:pre"></textarea>
-  <div style="text-align:right;margin-top:10px"><button id="btnPasteCopy" disabled>Markdown をコピー</button> <button id="btnPasteSave" disabled>ファイルに保存...</button> <button id="btnPasteOpen" disabled title="保存したファイルを、関連付けたアプリ（Editor など）で開きます">Markdown を開く</button> <button id="btnPasteReveal" disabled>場所を開く</button> <button id="btnPasteClose">閉じる</button></div>
-</dialog>
 <dialog id="dlgAbout">
   <h2 style="margin-top:0" id="aboutTitle"></h2>
   <p>HTML・Word・Excel・PowerPoint・PDF などの文書を、Markdown に変換します。</p>
@@ -308,16 +330,28 @@ window.addEventListener('pywebviewready', async () => {
   $('mainOnly').checked = !!prefs.main_only;
   $('bullets').checked = prefs.bullets !== false;
   $('pasteAuto').checked = prefs.paste_autocopy === true;
+  $('pasteBullets').checked = prefs.paste_bullets !== false;
   await refresh();
   setStatus('文書をドロップしてください。');
 });
 
-// ---- 貼り付けから整える ----
+// ---- 画面の切り替え（ファイルから変換 / クリップボードから変換）----
+let tab = 'files';
+function showTab(name) {
+  tab = name;
+  $('main').hidden = name !== 'files';
+  $('mainPaste').hidden = name !== 'paste';
+  for (const b of document.querySelectorAll('.tab')) b.classList.toggle('sel', b.dataset.tab === name);
+  if (name === 'paste') $('pasteIn').focus();
+}
+for (const b of document.querySelectorAll('.tab')) b.onclick = () => showTab(b.dataset.tab);
+
+// ---- クリップボードから変換 ----
 let lastPaste = null, savedPaste = '';
 function setSaved(p) { savedPaste = p || ''; $('btnPasteOpen').disabled = !savedPaste; $('btnPasteReveal').disabled = !savedPaste; }
 async function runPaste() {
   if (!lastPaste) return;
-  const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('bullets').checked, $('pasteTitle').value, $('pasteAuto').checked);
+  const r = await api.convert_pasted(lastPaste.text, lastPaste.html, $('pasteMode').value, $('pasteBullets').checked, $('pasteTitle').value, $('pasteAuto').checked);
   setSaved('');   // 内容を作り直したので、保存済みのファイルとは別物になる
   const notes = $('pasteNotes'); notes.innerHTML = '';
   if (r.error) { $('pasteInfo').textContent = r.error; $('pasteInfo').style.color = 'var(--danger)'; $('pasteOut').value = ''; $('btnPasteSave').disabled = true; $('btnPasteCopy').disabled = true; return; }
@@ -328,24 +362,25 @@ async function runPaste() {
   $('pasteOut').value = r.markdown; $('btnPasteSave').disabled = false; $('btnPasteCopy').disabled = false;
   setStatus(r.copied === null ? '貼り付けた内容を整えました。' : r.copied ? '貼り付けた内容を整えて、クリップボードにコピーしました。' : '整えましたが、コピーできませんでした。', r.copied === false);
 }
-function openPaste(e) {
+function takePaste(e) {
   const cd = e.clipboardData;
   lastPaste = { text: cd.getData('text/plain'), html: cd.getData('text/html') };
-  if (!$('dlgPaste').open) $('dlgPaste').showModal();
   $('pasteIn').value = '';
   runPaste();
 }
-$('btnPaste').onclick = () => { if (!$('dlgPaste').open) $('dlgPaste').showModal(); $('pasteIn').focus(); };
-$('pasteIn').addEventListener('paste', e => { e.preventDefault(); openPaste(e); });
+// 貼り付けを受けるのは、この画面を開いているときだけ（ファイル変換の画面では何も起きない）
+$('pasteIn').addEventListener('paste', e => { e.preventDefault(); takePaste(e); });
 document.addEventListener('paste', e => {
+  if (tab !== 'paste') return;
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;   // 入力欄への貼り付けは邪魔しない
-  e.preventDefault(); openPaste(e);
+  e.preventDefault(); takePaste(e);
 });
 $('pasteMode').onchange = runPaste;
+$('pasteBullets').onchange = async () => { await api.set_prefs({ paste_bullets: $('pasteBullets').checked }); runPaste(); };
 $('pasteAuto').onchange = async () => { await api.set_prefs({ paste_autocopy: $('pasteAuto').checked }); };
 let titleTimer = null;
-$('pasteTitle').oninput = () => { clearTimeout(titleTimer); titleTimer = setTimeout(runPaste, 350); };   // 表題を変えたら、整えた結果とコピーも作り直す
+$('pasteTitle').oninput = () => { clearTimeout(titleTimer); titleTimer = setTimeout(runPaste, 350); };   // 表題を変えたら、整えた結果も作り直す
 $('btnPasteCopy').onclick = async () => { const ok = await api.copy_text($('pasteOut').value); setStatus(ok ? 'クリップボードにコピーしました。' : 'コピーできませんでした。', !ok); };
 $('btnPasteSave').onclick = async () => {
   const r = await api.save_pasted($('pasteOut').value, $('pasteName').value.trim() || $('pasteTitle').value.trim());
@@ -357,7 +392,6 @@ $('btnPasteSave').onclick = async () => {
 };
 $('btnPasteOpen').onclick = async () => { if (savedPaste && !(await api.open_path(savedPaste))) setStatus('開けませんでした（ファイルが移動・削除された可能性があります）。', true); };
 $('btnPasteReveal').onclick = async () => { if (savedPaste && !(await api.reveal(savedPaste))) setStatus('場所を開けませんでした（ファイルが移動・削除された可能性があります）。', true); };
-$('btnPasteClose').onclick = () => $('dlgPaste').close();
 </script>
 </body>
 </html>

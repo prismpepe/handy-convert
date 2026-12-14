@@ -170,16 +170,28 @@ def run():
     prefs = api.get_prefs()
     check('設定が保存される（保存先・同名の扱い・本文だけ）', (prefs.get('exists'), prefs.get('main_only'), prefs.get('out_mode')), ('overwrite', True, 'dir'))
 
-    # ---- 貼り付けから整える（Ctrl+V 相当。実際のクリップボードにも書く）----
-    js("""(() => { const dt = new DataTransfer();
+    # ---- クリップボードから変換（別の画面。Ctrl+V はその画面でだけ受ける）----
+    PASTE_HTML = """(() => { const dt = new DataTransfer();
         dt.setData('text/plain', '手順\\n一つ目\\n二つ目');
         dt.setData('text/html', '<h2>手順</h2><ul><li>一つ目</li><li>二つ目</li></ul>');
-        document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })(); null""")
+        document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })(); null"""
+    check('画面: 起動時は「ファイルから変換」だけが見える',
+          (js("document.getElementById('main').hidden"), js("document.getElementById('mainPaste').hidden"),
+           js("document.getElementById('tabFiles').classList.contains('sel')")), (False, True, True))
+    js(PASTE_HTML); time.sleep(.8)
+    check('画面: ファイル変換の画面では、Ctrl+V しても何も起きない',
+          (js("document.getElementById('pasteOut').value"), js("document.getElementById('mainPaste').hidden")), ('', True))
+    js("document.getElementById('tabPaste').click(); null")
+    check('画面: 「クリップボードから変換」へ切り替わる（選択中は色で分かる）',
+          (js("document.getElementById('main').hidden"), js("document.getElementById('mainPaste').hidden"),
+           js("document.getElementById('tabPaste').classList.contains('sel')"),
+           js("document.getElementById('tabFiles').classList.contains('sel')")), (True, False, True, False))
+    js(PASTE_HTML)
     wait("document.getElementById('pasteOut').value.length > 0", 15)
     check('貼り付け: 画面のどこでも Ctrl+V → HTML から Markdown（既定ではクリップボードを書き換えない）',
-          (js("document.getElementById('dlgPaste').open"), js("document.getElementById('pasteOut').value"),
+          (js("document.getElementById('pasteOut').value"),
            js("document.getElementById('pasteInfo').textContent.includes('書き換えていません')")),
-          (True, '## 手順\n\n- 一つ目\n- 二つ目\n', True))
+          ('## 手順\n\n- 一つ目\n- 二つ目\n', True))
     js("""(() => { const dt = new DataTransfer();
         dt.setData('text/plain', '* 一\\n・二\\n');
         dt.setData('text/html', '<div><span>* 一</span></div>');
@@ -187,23 +199,24 @@ def run():
     wait("document.getElementById('pasteOut').value.startsWith('- 一')", 15)
     check('貼り付け: Markdown の文字は記号をそろえる（枠への貼り付け）',
           js("document.getElementById('pasteOut').value"), '- 一\n- 二\n')
-    check('貼り付け: 結果が出たら「ファイルに保存」が押せる（OS のダイアログは開かない）', js("document.getElementById('btnPasteSave').disabled"), False)
-    js("(() => { const t = document.getElementById('pasteTitle'); t.value = '理事会メモ'; t.dispatchEvent(new Event('input')); })(); null")
-    wait("document.getElementById('pasteOut').value.startsWith('# 理事会メモ')", 15)
-    check('貼り付け: 表題を入れると先頭に見出しが付く（コピーも作り直す）',
-          js("document.getElementById('pasteOut').value"), '# 理事会メモ\n\n- 一\n- 二\n')
-    js("document.getElementById('pasteTitle').value = ''; null")
+    check('貼り付け: 結果が出たら「保存」「コピー」が押せる（OS のダイアログは開かない）',
+          (js("document.getElementById('btnPasteSave').disabled"), js("document.getElementById('btnPasteCopy').disabled"),
+           js("document.getElementById('btnPasteCopy').textContent")), (False, False, 'Markdown をコピー'))
     check('貼り付け: 保存前は「開く」が押せず、保存後に押せ、内容を作り直すとまた押せない',
           (js("document.getElementById('btnPasteOpen').disabled"),
            js("setSaved('C:/x/a.md'); !document.getElementById('btnPasteOpen').disabled && !document.getElementById('btnPasteReveal').disabled"),
            (js("runPaste(); null"), time.sleep(1.5), js("document.getElementById('btnPasteOpen').disabled"))[2]),
           (True, True, True))
-    check('貼り付け: 「Markdown をコピー」が押せる', (js("document.getElementById('btnPasteCopy').disabled"), js("document.getElementById('btnPasteCopy').textContent")), (False, 'Markdown をコピー'))
+    js("(() => { const t = document.getElementById('pasteTitle'); t.value = '理事会メモ'; t.dispatchEvent(new Event('input')); })(); null")
+    wait("document.getElementById('pasteOut').value.startsWith('# 理事会メモ')", 15)
+    check('貼り付け: 表題を入れると先頭に見出しが付く',
+          js("document.getElementById('pasteOut').value"), '# 理事会メモ\n\n- 一\n- 二\n')
+    js("document.getElementById('pasteTitle').value = ''; null")
     js("(() => { const c = document.getElementById('pasteAuto'); c.checked = true; c.dispatchEvent(new Event('change')); runPaste(); })(); null")
     wait("document.getElementById('pasteInfo').textContent.includes('コピーしました')", 15)
     check('貼り付け: 自動コピーを選んだときだけコピーする', js("document.getElementById('pasteInfo').textContent.includes('クリップボードにコピーしました')"), True)
     js("(() => { const c = document.getElementById('pasteAuto'); c.checked = false; c.dispatchEvent(new Event('change')); })(); null")
-    js("document.getElementById('btnPasteClose').click(); null")
+    js("document.getElementById('tabFiles').click(); null")
 
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
