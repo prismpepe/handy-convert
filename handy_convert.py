@@ -375,6 +375,14 @@ def install_drop(window):
                 n = len(event["dataTransfer"].get("files", []))
             except Exception:
                 n = 0
+            try:   # 切り分け用: 何が届いたか（Outlook など、実ファイルでないドロップの調査）
+                from webview.dom import _dnd_state
+                files = event["dataTransfer"].get("files", [])
+                applog.log("ドロップ: ファイル %d 件 / 場所 %d 件 / 名前 %s / 型 %s / 未使用の受け取り %d 件" % (
+                    n, len(paths), [f.get("name") for f in files if isinstance(f, dict)][:5],
+                    [f.get("type") for f in files if isinstance(f, dict)][:5], len(_dnd_state["paths"])))
+            except Exception:
+                pass
             if paths:
                 window.evaluate_js("handleDrop(%s)" % json.dumps(paths))
             else:
