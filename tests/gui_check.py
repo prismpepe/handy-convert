@@ -193,6 +193,11 @@ def run():
     check('貼り付け: 表題を入れると先頭に見出しが付く（コピーも作り直す）',
           js("document.getElementById('pasteOut').value"), '# 理事会メモ\n\n- 一\n- 二\n')
     js("document.getElementById('pasteTitle').value = ''; null")
+    check('貼り付け: 保存前は「開く」が押せず、保存後に押せ、内容を作り直すとまた押せない',
+          (js("document.getElementById('btnPasteOpen').disabled"),
+           js("setSaved('C:/x/a.md'); !document.getElementById('btnPasteOpen').disabled && !document.getElementById('btnPasteReveal').disabled"),
+           (js("runPaste(); null"), time.sleep(1.5), js("document.getElementById('btnPasteOpen').disabled"))[2]),
+          (True, True, True))
     js("document.getElementById('btnPasteClose').click(); null")
 
     # ---- このアプリについて ----
