@@ -970,3 +970,18 @@ def test_メールの画像と添付のリンク_名前に空白とかっこ(tmp
     r = convert(_save(tmp_path, m), stem="Re  メール (1)")
     assert "![" in r.markdown and "](<Re  メール (1)_images/image-001.png>)" in r.markdown
     assert "[a b.pdf](<Re  メール (1)_attachments/a b.pdf>)" in r.markdown
+
+
+def test_ドロップの実パス_名前が食い違っても順に当てる():
+    """Outlook からのドロップ: 画面側の名前と、一時フォルダーの実ファイルの名前（…(2).msg）が違う。"""
+    from webview.dom import _dnd_state
+    import handy_convert as hc
+    _dnd_state["paths"][:] = [("古い.msg", "C:\\tmp\\old.msg"), ("質問%20(2).msg", "C:\\tmp\\%E8%B3%AA%E5%95%8F(2).msg")]
+    ev = {"dataTransfer": {"files": [{"name": "質問.msg"}]}}
+    assert hc.dropped_paths_robust(ev) == ["C:\\tmp\\質問(2).msg"]
+    assert _dnd_state["paths"] == []          # 済んだ受け取りは捨てる
+    # 名前が合うものは、pywebview が付けた値をそのまま使う
+    ev = {"dataTransfer": {"files": [{"name": "a.msg", "pywebviewFullPath": "C:\\x\\a.msg"}]}}
+    assert hc.dropped_paths_robust(ev) == ["C:\\x\\a.msg"]
+    # 受け取りが無ければ、場所なし（空）
+    assert hc.dropped_paths_robust({"dataTransfer": {"files": [{"name": "b.msg"}]}}) == []

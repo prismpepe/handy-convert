@@ -9,6 +9,7 @@
 """
 import ctypes
 import json
+import urllib.parse
 import os
 import subprocess
 import sys
@@ -361,6 +362,29 @@ def build_html():
         return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME)
 
 
+def dropped_paths_robust(event):
+    """ドロップされたファイルの実パスを集める。
+
+    pywebview は「画面側のファイル名」と「受け取った実ファイルの名前」を突き合わせて実パスを付ける。
+    Outlook からメールを落とすと、実ファイルは一時フォルダーへ作られ、同名があれば「…(2).msg」の
+    ような別名になる。名前が食い違って実パスを取れず、使われない受け取りが溜まっていた。
+    そこで、名前で付かなかった分は、直近の受け取りを順に当てる。済んだ受け取りは捨てる
+    （古いものが次のドロップに紛れ込まないように）。"""
+    from webview.dom import _dnd_state
+    from handy_core import filedrop
+    try:
+        files = event["dataTransfer"].get("files", [])
+    except (KeyError, TypeError, AttributeError):
+        files = []
+    lost = [f for f in files if isinstance(f, dict) and not f.get("pywebviewFullPath")]
+    pending = list(_dnd_state["paths"])
+    if lost and pending:
+        for f, item in zip(lost, pending[-len(lost):]):
+            f["pywebviewFullPath"] = urllib.parse.unquote(item[1])
+    _dnd_state["paths"].clear()
+    return filedrop.dropped_paths(event)
+
+
 def install_drop(window):
     """ウィンドウへのドロップを受ける。複数のファイル・フォルダーを、画面の handleDrop(paths) へ渡す。
     受けないと、WebView2 がファイルをブラウザーで開こうとする。dragover の既定動作は画面側（ui.html）で止める。"""
@@ -370,7 +394,7 @@ def install_drop(window):
     def on_drop(event):
         # 失敗を黙って捨てない（スレッドの例外は誰にも見えない）。記録し、画面にも出す。
         try:
-            paths = filedrop.dropped_paths(event)
+            paths = dropped_paths_robust(event)
             try:
                 n = len(event["dataTransfer"].get("files", []))
             except Exception:
