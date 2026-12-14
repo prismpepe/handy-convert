@@ -39,4 +39,26 @@ make_table_pdf(os.path.join(d, "負担額.pdf"), build)
 png = os.path.join(d, "_x.png"); open(png, "wb").write(conftest.png_bytes())
 make_pdf(os.path.join(d, "スキャン.pdf"), [[]], image=png)
 os.remove(png)
+# AI チャットの回答を保存したような Markdown（箇条書きの記号がばらばら）
+with open(os.path.join(d, "AIの回答.md"), "w", encoding="utf-8") as f:
+    f.write("## 点検の手順\n\n* 事前に住民へ周知する\n・当日は立ち会う\n+ 結果を掲示する\n")
+# ブラウザーの「ページを保存（単一ファイル）」に似た MHTML
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.mime.image import MIMEImage
+m = MIMEMultipart("related")
+h = MIMEText("<html><head><meta charset='utf-8'></head><body><h1>管理規約の改正について</h1>"
+             "<p>理事会で<b>承認</b>されました。</p><img src='p.png' alt='図'></body></html>", "html", "utf-8")
+h["Content-Location"] = "https://example.com/news/kiyaku.html"; m.attach(h)
+im = MIMEImage(conftest.png_bytes(), "png"); im["Content-Location"] = "https://example.com/news/p.png"; m.attach(im)
+with open(os.path.join(d, "規約の改正.mhtml"), "wb") as f:
+    f.write(m.as_bytes())
+# 旧 Office（LibreOffice Portable があるときだけ）
+import conv_legacy, subprocess, tempfile   # noqa: E402
+so = conv_legacy.find_soffice()
+if so:
+    tmp = tempfile.mkdtemp()
+    subprocess.run([so, "--headless", "--norestore", "-env:UserInstallation=file:///" + tmp.replace("\\", "/") + "/p",
+                    "--convert-to", "xls", "--outdir", d, os.path.join(d, "収支計算書.xlsx")], capture_output=True, timeout=180)
+    os.replace(os.path.join(d, "収支計算書.xls"), os.path.join(d, "旧形式の収支表.xls"))
 print(d)

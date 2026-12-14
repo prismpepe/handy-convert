@@ -1,6 +1,12 @@
 # Handy Convert
 
-HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換する** Handy シリーズ第 6 弾（開発中）。
+Windows 11 向けの、**文書を Markdown に変換する**アプリです。HTML・Word・Excel・PowerPoint・PDF などの文書と、AI チャットなどでコピーした文章を、Markdown にします。変換で落としたもの・推測したもの・崩れそうな箇所は、**「注意」として必ず知らせます**。
+
+Python と pywebview で作り（Microsoft Edge の WebView2 の中で動きます）、ふだんはネットワークに接続しません。
+
+![Handy Convert の画面（PDF の表を Markdown に変換）](docs/images/HandyConvert-result.png)
+
+姉妹アプリ: [Handy Markdown Editor](https://github.com/prismpepe/handy-markdown-editor)・[Handy Markdown Viewer](https://github.com/prismpepe/handy-markdown-viewer)・[Handy Chart](https://github.com/prismpepe/handy-chart)・[Handy Diagram](https://github.com/prismpepe/handy-diagram)・[Handy Math](https://github.com/prismpepe/handy-math)。
 
 ## 方針
 
@@ -8,58 +14,67 @@ HTML・Word・Excel・PowerPoint・PDF などの文書を、**Markdown に変換
 - **文字を作らない。** 原文にある文字だけを並べる（見た目が同じ別の文字コード＝康熙部首だけは、同じ形の漢字に直し、数を知らせる）。
 - **空の結果を成功扱いにしない。** 文字の層が無い PDF（スキャン）は、OCR が必要と言って止まる。
 - **OCR は入れない。** OCR で文字を埋め込んだ PDF を受け取る（外付けのツールで前処理する）。
+- **元のファイルは書き換えない。** 同名の出力は、既定で別の名前にする。**クリップボードも、操作なしに書き換えない。**
 
-## 対応（第 1 段階）
+## 主な機能
+
+上のタブで、2 つの画面を切り替えます。
+
+### ファイルから変換
+
+文書を、複数のファイルでも、フォルダーでも、まとめてドロップして変換します。
 
 | 形式 | 拡張子 |
 | --- | --- |
 | HTML | .html .htm .xhtml |
-| MHTML（ブラウザーの単一ファイル保存） | .mhtml .mht |
+| MHTML（ブラウザーの「単一ファイルで保存」） | .mhtml .mht |
 | Word | .docx |
 | Excel | .xlsx .xlsm |
 | PowerPoint | .pptx |
-| 旧 Office（LibreOffice で新形式へ変換してから読む） | .doc .xls .ppt |
+| 旧 Office（LibreOffice Portable で新形式へ変換してから読む） | .doc .xls .ppt |
 | PDF（文字の層があるもの） | .pdf |
 | 表・JSON・Jupyter・テキスト | .csv .tsv .json .ipynb .txt .md |
 
+- 保存先は「元のファイルと同じ場所」か、指定のフォルダー。同じ名前があるときは「別の名前で保存する（既定）」「上書きする」「飛ばす」から選べます。**既定では、既存のファイルを上書きしません。**
+- 変換した文書を一覧から選ぶと、Markdown と**注意**が出ます。「Markdown をコピー」「Markdown を開く」「場所を開く」で、そのまま使えます。
+- 画像だけのスキャン PDF は、理由を示して失敗にします（OCR で文字を埋め込んだ PDF にしてから開く）。1 件の失敗で、全体は止まりません。
+
+![スキャン PDF は、理由を示して失敗にする](docs/images/HandyConvert-ocr.png)
+
+- `.md` `.txt` は、箇条書きの記号（`*` `+` `・` `•` `●`）を `-` にそろえられます（既定でオン。コードブロックの中は触りません）。
+
+![箇条書きの記号をそろえた例](docs/images/HandyConvert-bullets.png)
+
+### クリップボードから変換
+
+AI チャットなどでコピーした内容を、**Ctrl+V** で貼り付けて、Markdown に整えます（ファイルにしなくても使えます）。
+
+![クリップボードから変換](docs/images/HandyConvert-clipboard-result.png)
+
+- テキストが Markdown に見えるときは、**箇条書きの記号を `-` にそろえる**だけです（コードブロックの中は触りません）。
+- 範囲選択でコピーした Web ページ（AI チャットの画面など）は、HTML から Markdown を作ります（見出し・箇条書き・表・太字）。判定が外れたときは「貼り付けの扱い」で切り替えられます。
+- 表題（先頭に `# 表題`）とファイル名を指定して、`.md` に保存できます。保存したファイルは、アプリから開けます。
+- 「Markdown をコピー」を押したときだけ、クリップボードに入れます。「自動でコピーする」は、選んだときだけ働きます（既定はオフ）。
+
 ### 旧 Office 形式について
 
-直接読める部品が無いので、LibreOffice Portable で .docx / .xlsx / .pptx に変換してから読みます（元のファイルは書き換えません）。LibreOffice は、`<ドライブ>:\LibreOfficePortable\App\libreoffice\program\soffice.exe` を、変換するファイルのドライブ → カレント → アプリのあるドライブ → C: → 残りの全ドライブの順に探します（PATH は使いません。環境変数 `HANDY_SOFFICE` で直接指定も可）。見つからないときは、置き場所と「新形式で保存し直す」案内を出して失敗にします。変換した旨は「注意」に出ます。
+直接読める部品が無いので、LibreOffice Portable で .docx / .xlsx / .pptx に変換してから読みます（元のファイルは書き換えません）。LibreOffice は同梱していません。`<ドライブ>:\LibreOfficePortable\App\libreoffice\program\soffice.exe` を、変換するファイルのドライブ → カレント → アプリのあるドライブ → C: → 残りの全ドライブの順に探します（PATH は使いません。環境変数 `HANDY_SOFFICE` で直接指定も可）。見つからないときは、置き場所と「新形式で保存し直す」案内を出して失敗にします。変換した旨は「注意」に出ます。
 
-### クリップボードから変換（AI チャットの出力など）
+![旧形式の Excel](docs/images/HandyConvert-legacy.png)
 
-上のタブで「クリップボードから変換」を開き、コピーしたものを **Ctrl+V** で貼り付けると、整えた Markdown が出ます（ファイル変換の画面では、貼り付けは受けません）。「Markdown をコピー」でクリップボードへ、「ファイルに保存...」でファイルへ書けます。表題（先頭に `# 表題`）と、保存するファイル名も指定できます。
+## 使う
 
-- テキストが Markdown に見えるときは、**箇条書きの記号（`*` `+` `・` `•` `●`）を `-` にそろえる**だけです（コードブロックの中は触りません）。
-- 範囲選択でコピーした Web ページ（AI チャットの画面など）は、HTML から Markdown を作ります（見出し・箇条書き・表・太字）。
-- 自動の判定が外れたときは「貼り付けの扱い」を「テキストとして / HTML として」に切り替えます。画像は文字だけの Markdown にできないので省き、注意に出します。
-- 利用者の操作なしにクリップボードを書き換えないのが既定です。「整えたら、自動でクリップボードにコピーする」は、選んだときだけ働きます。
-- ファイル変換でも、`.md` `.txt` は同じ整え方をします（「箇条書きの記号を - にそろえる」。既定でオン）。
+実行ファイル（`HandyConvert.exe`）を起動します。インストールは不要です。動作環境は、Windows 11 と Microsoft Edge WebView2 ランタイム（Windows 11 には標準で入っています）です。
 
-## 使い方（画面）
+使い方は[取扱説明書](docs/取扱説明書.md)、仕様は[簡易仕様書](docs/簡易仕様書.md)、変更点は[更新履歴](docs/更新履歴.md)を見てください。
 
-`HandyConvert.exe` を開き、文書（複数・フォルダーも可）を枠へドロップして「変換する」を押します。変換した文書を一覧から選ぶと、Markdown と**注意**（落とした・推測した・崩れうる箇所）が出ます。
-
-![変換結果と注意](docs/images/HandyConvert-result.png)
-
-- 保存先は「元のファイルと同じ場所」か、指定のフォルダー。同じ名前があるときは「別の名前で保存する（既定）」「上書きする」「飛ばす」から選べます。**既定では、既存のファイルを上書きしません。**
-- 画像だけのスキャン PDF は、理由を示して失敗にします（OCR で文字を埋め込んだ PDF にしてから開く）。
-
-![スキャン PDF](docs/images/HandyConvert-ocr.png)
-
-## 使い方（コマンドライン）
+コマンドラインでも使えます（ソースから）。
 
 ```
 python convert_cli.py 報告書.docx 議事.pdf -o 出力フォルダ
 ```
 
 出力は `<名前>.md` と、画像があれば `<名前>_images\`。同名があれば上書きしない（`--force`）。
-
-## 試験
-
-```
-python -m pytest -q
-```
 
 ## 既知の限界
 
@@ -68,3 +83,22 @@ python -m pytest -q
 - 画像の罫線（スキャンの表の線）は読まない。
 - PDF の見出し・段落は、文字の大きさと位置からの推測。
 - Excel のグラフ・PowerPoint のグラフは変換しない（数を知らせる）。
+- 貼り付けた内容の画像は、文字だけの Markdown にできないので省く（注意に出す）。
+
+## 作る（開発者向け）
+
+共通部品の [Handy Core](https://github.com/prismpepe/handy-core) を、このフォルダーの隣（`..\HandyCore`）に置きます。
+
+```powershell
+.\build.cmd                                              # dist\HandyConvert.exe
+.\.venv\Scripts\python -m pytest -q                      # 変換の試験
+.\.venv\Scripts\python tests\gui_check.py                # 実際の画面での確認
+.\.venv\Scripts\python tools\make_release.py             # 配布用 zip
+```
+
+- `converter.py`: 中核（画面に依存しない）。`conv_*.py`: 形式ごとの変換。`conv_paste.py`: 貼り付けの整形。
+- `handy_convert.py`: アプリ本体（ウィンドウ・ファイル一覧・設定）。`ui.html`: 画面。
+
+## ライセンス
+
+MIT。同梱するライブラリは `THIRD_PARTY_NOTICES.md` を見てください。

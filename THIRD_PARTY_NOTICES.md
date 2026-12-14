@@ -16,4 +16,6 @@ Handy Convert は、次の部品を使っています。いずれも、配布・
 | chardet | 文字コードの推定 | 0BSD |
 | Pillow | 画像の扱い（python-pptx が使う） | MIT-CMYK（HPND） |
 
+同梱しないもの（任意）: **LibreOffice**（MPL-2.0 ほか）。旧 Office（.doc .xls .ppt）を読むときだけ、利用者が別に用意した LibreOffice Portable を、外部のプログラムとして呼び出します。このアプリには含めていません。
+
 各部品のライセンス全文は、それぞれの配布元にあります。
