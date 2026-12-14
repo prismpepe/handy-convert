@@ -368,9 +368,21 @@ def install_drop(window):
     from handy_core import filedrop
 
     def on_drop(event):
-        paths = filedrop.dropped_paths(event)
-        if paths:
-            window.evaluate_js("handleDrop(%s)" % json.dumps(paths))
+        # 失敗を黙って捨てない（スレッドの例外は誰にも見えない）。記録し、画面にも出す。
+        try:
+            paths = filedrop.dropped_paths(event)
+            try:
+                n = len(event["dataTransfer"].get("files", []))
+            except Exception:
+                n = 0
+            if paths:
+                window.evaluate_js("handleDrop(%s)" % json.dumps(paths))
+            else:
+                applog.log("ドロップ: 場所を取れませんでした（ファイル %d 件）" % n)
+                window.evaluate_js("setStatus(%s, true)" % json.dumps(
+                    "ドロップされたファイルの場所を取れませんでした。「ファイルを選ぶ...」から入れてください。"))
+        except Exception as e:
+            applog.log("ドロップの処理で例外: %s: %s" % (type(e).__name__, e))
 
     window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True, stop_propagation=True)
 
