@@ -1,4 +1,4 @@
-# Handy Convert
+# Handy Convert — 文書を Markdown に変換する Windows アプリ
 
 Windows 11 向けの、**文書を Markdown に変換する**アプリです。HTML・Word・Excel・PowerPoint・PDF などの文書と、AI チャットなどでコピーした文章を、Markdown にします。変換で落としたもの・推測したもの・崩れそうな箇所は、**「注意」として必ず知らせます**。
 
