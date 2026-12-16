@@ -79,6 +79,7 @@ _KINDS = {
     ".html": "html", ".htm": "html", ".xhtml": "html",
     ".mhtml": "mhtml", ".mht": "mhtml",
     ".eml": "mail", ".msg": "mail",
+    ".zip": "archive",
     ".docx": "docx",
     ".xlsx": "xlsx", ".xlsm": "xlsx",
     ".pptx": "pptx",
@@ -145,6 +146,8 @@ def convert(path, **options):
             import conv_pptx as m
         elif kind == "pdf":
             import conv_pdf as m
+        elif kind == "archive":
+            import conv_archive as m
         else:
             import conv_text as m
         m.convert(path, kind, sink, result, **options)

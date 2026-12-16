@@ -22,16 +22,8 @@ from bs4 import BeautifulSoup
 
 from conv_html import html_to_markdown
 from conv_text import decode_text, normalize_bullets
+from conv_embed import DANGEROUS as _DANGEROUS, human_size as _size, safe_name as _safe_name
 from converter import ConvertError, md_link
-
-# 取り出すと危険な形式（開くと実行される・実行を仕込める）。リンクを貼らず、名前だけ書く
-_DANGEROUS = {
-    ".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".msi", ".msp", ".dll", ".cpl", ".jar",
-    ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".ps1", ".psm1", ".lnk", ".hta", ".reg",
-    ".inf", ".gadget", ".application", ".appref-ms", ".chm", ".iso", ".img", ".vhd",
-    ".html", ".htm", ".xhtml", ".mht", ".mhtml", ".svg",          # ブラウザーで開くと、スクリプトが動く（フィッシングの定番）
-}
-_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
 
 # メールの文字コードの呼び名 → Python の符号化（機種依存文字を含む実際の運用に合わせる）
 _CHARSETS = {
@@ -100,28 +92,6 @@ def _date(msg):
         return dt.replace(microsecond=0).isoformat(sep=" ")
     except Exception:
         return _hdr(msg, "Date")
-
-
-def _safe_name(name, fallback):
-    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", (name or "").strip()).strip(" .")
-    if not name:
-        name = fallback
-    stem, dot, ext = name.rpartition(".")
-    if not dot:
-        stem, ext = name, ""
-    if stem.upper() in _RESERVED:
-        stem = "_" + stem
-    if len(stem) > 100:
-        stem = stem[:100]
-    return stem + ("." + ext if ext else "")
-
-
-def _size(n):
-    if n < 1024:
-        return "%d B" % n
-    if n < 1024 * 1024:
-        return "%.0f KB" % (n / 1024)
-    return "%.1f MB" % (n / 1024 / 1024)
 
 
 def _leaves(part, chain=()):
@@ -277,6 +247,7 @@ def _render(m, sink, result, options):
     # ---- 添付ファイル（Markdown にはせず、原本を取り出す）----
     extract = options.get("attachments", True) is not False
     items, blocked, tnef = [], [], m.tnef
+    att_data = {}                       # 添付の番号 → バイト列（添付を Markdown にするときに使う）
     for a in real_atts:
         name = a.name
         if not name:
@@ -286,6 +257,7 @@ def _render(m, sink, result, options):
         if a.ctype in ("application/ms-tnef", "application/vnd.ms-tnef") or name.lower() == "winmail.dat":
             tnef += 1
         size = len(a.data) if a.data is not None else 0
+        att_data[len(items)] = a.data if (a.data is not None and ext not in _DANGEROUS) else None
         if a.data is None:
             items.append((name, size, None, a.note or "取り出せません"))
         elif ext in _DANGEROUS:
@@ -295,6 +267,25 @@ def _render(m, sink, result, options):
             items.append((name, size, None, "取り出していません"))
         else:
             items.append((name, size, sink.add_file(a.data, name), ""))
+    # ---- 添付の Markdown 化（選択式。zip の中も。conv_embed が受け持つ）----
+    md_of = {}
+    if options.get("mail_attach_md") and items:
+        import posixpath
+        import conv_embed
+        folder = sink.folder[:-len("_images")] + "_attachments"
+        budget = options.get("_budget") or conv_embed.Budget()
+        members = []
+        for k, (name, size, rel, note) in enumerate(items):
+            data = att_data.get(k)
+            if data is None:
+                continue
+            members.append((k, conv_embed.Member(posixpath.basename(rel) if rel else name, data, "", rel)))
+        nest = int(options.get("_nest") or 0)
+        sub = dict(options)
+        sub["_budget"] = budget
+        rows = conv_embed.convert_members([m for _, m in members], folder, sink, result, sub, nest, budget)
+        for (k, _), row in zip(members, rows):
+            md_of[k] = row
     if blocked:
         result.warnings.append("実行できる形式の添付ファイル %d 件は、取り出していません（%s）。" % (len(blocked), "、".join(blocked)))
     noext = [n for n, _, rel, note in items if rel is None and note not in ("取り出していません", "危険な形式のため取り出していません")]
@@ -312,11 +303,20 @@ def _render(m, sink, result, options):
             lines.append("- **%s**: %s" % (label, value))
     if items:
         lines.append("- **添付ファイル（%d 件）**:" % len(items))
-        for name, size, rel, note in items:
+        for k, (name, size, rel, note) in enumerate(items):
             if rel:
-                lines.append("  - [%s](%s)（%s）" % (name, md_link(rel), _size(size)))
+                line = "  - [%s](%s)（%s）" % (name, md_link(rel), _size(size))
             else:
-                lines.append("  - %s（%s。%s）" % (name, _size(size), note) if size else "  - %s（%s）" % (name, note))
+                line = "  - %s（%s。%s）" % (name, _size(size), note) if size else "  - %s（%s）" % (name, note)
+            row = md_of.get(k)
+            if row:
+                if row["md"]:
+                    line += "　→ Markdown: [%s](%s)" % (row["md"].rpartition("/")[2], md_link(row["md"]))
+                    if row["nwarn"]:
+                        line += "（注意 %d 件）" % row["nwarn"]
+                elif row["note"]:
+                    line += "　（Markdown にしていません: %s）" % row["note"]
+            lines.append(line)
     lines += ["", "---", "", body]
     result.markdown = "\n".join(lines)
 

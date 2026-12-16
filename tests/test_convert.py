@@ -1014,3 +1014,150 @@ def test_ファイルを選ぶ_複数選択の結果を読める(monkeypatch):
 def test_ファイルを選ぶ_1つだけ選ぶとフルパス(monkeypatch):
     h = _偽のダイアログ(monkeypatch, "C:\\資料\\見積.docx\0\0")
     assert h.pick_documents(None) == ["C:\\資料\\見積.docx"]
+
+
+# ---- zip と、メールの添付の Markdown 化 ----
+
+def _docx_bytes(text):
+    import docx
+    d = docx.Document()
+    d.add_paragraph(text)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def _zip_bytes(files, flag_cp932=False):
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def _zip_file(tmp_path, files, name="資料.zip"):
+    p = tmp_path / name
+    p.write_bytes(_zip_bytes(files))
+    return str(p)
+
+
+def test_zip_目次と中身の変換(tmp_path):
+    z = _zip_file(tmp_path, {"見積/見積書.docx": _docx_bytes("見積の本文です"), "メモ.txt": "メモの内容".encode("utf-8"),
+                             "図面.dwg": b"DWG", "run.exe": b"MZ"})
+    r = convert(z, stem="資料")
+    md = r.markdown
+    assert md.startswith("# 資料.zip")
+    assert "変換: 2 件 ／ 変換できなかった 1 件 ／ 取り出さなかった 1 件" in md
+    assert "資料_files/見積/見積書.docx.md" in r.images and "見積の本文です" in r.images["資料_files/見積/見積書.docx.md"].decode("utf-8")
+    assert "[見積書.docx.md](資料_files/見積/見積書.docx.md)" in md
+    assert "原本: [図面.dwg](資料_files/図面.dwg)" in md and "変換の対象外の形式です" in md      # 変換できなかったものは、原本を残してリンク
+    assert "資料_files/run.exe" not in r.images and "実行できる形式のため、取り出していません" in md
+    assert "見積の本文です" not in md                                                      # 目次に、本文は連結しない
+    assert "資料_files/見積/見積書.docx" not in r.images                                    # 変換できたものの原本は、既定では置かない
+    assert any("取り出していないファイルが 1 件" in w and "run.exe" in w for w in r.warnings)          # 目次だけでなく、注意にも出す
+    assert any("変換の対象外の形式のファイルが 1 件" in w and "図面.dwg" in w for w in r.warnings)
+
+
+def test_zip_原本も置く選択(tmp_path):
+    z = _zip_file(tmp_path, {"a.txt": b"hello"})
+    r = convert(z, stem="z", archive_originals=True)
+    assert r.images["z_files/a.txt"] == b"hello" and "z_files/a.txt.md" in r.images
+
+
+def test_zip_入れ子は既定で2段まで(tmp_path):
+    inner2 = _zip_bytes({"deep.txt": b"deep"})
+    inner1 = _zip_bytes({"mid.txt": b"mid", "二段目.zip": inner2})
+    z = _zip_file(tmp_path, {"一段目.zip": inner1, "top.txt": b"top"})
+    r = convert(z, stem="z")
+    assert "z_files/top.txt.md" in r.images
+    assert "z_files/一段目.zip_files/mid.txt.md" in r.images                              # 2 段目（zip の中の zip）の中身
+    assert "z_files/一段目.zip_files/二段目.zip" in r.images                              # 3 段目の zip は、開かず、原本を残す
+    assert not any(k.endswith("deep.txt.md") for k in r.images)
+    assert any("入れ子が 2 段を超える" in w for w in r.warnings)
+    r3 = convert(z, stem="z", archive_depth=3)
+    assert any(k.endswith("deep.txt.md") for k in r3.images)
+    r1 = convert(z, stem="z", archive_depth=1)
+    assert "z_files/一段目.zip_files/mid.txt.md" not in r1.images
+
+
+def test_zip_危険なパスは書かない(tmp_path):
+    z = _zip_file(tmp_path, {"../evil.txt": b"x", "/abs.txt": b"x", "C:/drive.txt": b"x", "ok.txt": b"ok"})
+    r = convert(z, stem="z")
+    assert "z_files/ok.txt.md" in r.images
+    assert not any(".." in k.split("/") or k.startswith("/") or ":" in k for k in r.images)
+    assert r.markdown.count("安全でないパスのため、取り出していません") == 3
+
+
+def test_zip_パスワード付きと壊れたzip(tmp_path):
+    import zipfile
+    # パスワード付き（暗号化の印だけ立てた zip）
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("a.txt", b"x")
+    raw = bytearray(buf.getvalue())
+    raw[raw.index(b"PK\x01\x02") + 8] |= 1
+    raw[raw.index(b"PK\x03\x04") + 6] |= 1
+    p = tmp_path / "pw.zip"; p.write_bytes(bytes(raw))
+    r = convert(str(p), stem="pw")
+    assert "パスワード付き" in r.markdown
+    bad = tmp_path / "bad.zip"; bad.write_bytes(b"PK\x03\x04 not really")
+    with pytest.raises(ConvertError):
+        convert(str(bad))
+
+
+def test_zip_日本語の名前_cp932(tmp_path):
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("ABCDEFGHIJ", "中身".encode("utf-8"))                       # 名前は、同じ長さの仮の名前
+    raw = buf.getvalue().replace(b"ABCDEFGHIJ", "日本語.txt".encode("cp932"))     # UTF-8 の印の無い名前（日本語 Windows の作り方）に差し替える
+    assert raw.count("日本語.txt".encode("cp932")) == 2
+    p = tmp_path / "jp.zip"; p.write_bytes(raw)
+    r = convert(str(p), stem="jp")
+    assert "jp_files/日本語.txt.md" in r.images
+
+
+def test_zip_変換できない文書は原本を残して注意に出す(tmp_path):
+    z = _zip_file(tmp_path, {"壊れ.docx": b"PK not a docx", "ok.txt": b"ok"})
+    r = convert(z, stem="z")
+    assert "z_files/壊れ.docx" in r.images                                                   # 原本を残す
+    assert "読み取れません" in r.markdown and any("壊れ.docx" in w for w in r.warnings)
+
+
+def test_zip_展開の上限(tmp_path, monkeypatch):
+    import conv_embed
+    monkeypatch.setattr(conv_embed, "MAX_MEMBERS", 3)
+    z = _zip_file(tmp_path, {"f%d.txt" % i: b"x" for i in range(6)})
+    r = convert(z, stem="z")
+    assert any("3 件を超える" in w for w in r.warnings)
+    assert sum(1 for k in r.images if k.endswith(".txt.md")) == 3
+
+
+def test_メール_添付をMarkdownにする(tmp_path):
+    m = _mail(); m.set_content("資料を送ります。")
+    m.add_attachment(_docx_bytes("添付の本文"), maintype="application", subtype="vnd.openxmlformats-officedocument.wordprocessingml.document", filename="見積書.docx")
+    m.add_attachment(_zip_bytes({"中.txt": "zip の中".encode("utf-8")}), maintype="application", subtype="zip", filename="一式.zip")
+    m.add_attachment(b"MZ", maintype="application", subtype="octet-stream", filename="x.exe")
+    r = convert(_save(tmp_path, m), stem="メール", mail_attach_md=True)
+    assert "添付の本文" in r.images["メール_attachments/見積書.docx.md"].decode("utf-8")
+    assert "[見積書.docx.md](<メール_attachments/見積書.docx.md>)" in r.markdown or "[見積書.docx.md](メール_attachments/見積書.docx.md)" in r.markdown
+    assert "メール_attachments/見積書.docx" in r.images and "メール_attachments/一式.zip" in r.images        # 原本も、これまでどおり取り出す
+    assert "zip の中" in r.images["メール_attachments/一式.zip_files/中.txt.md"].decode("utf-8")
+    assert "メール_attachments/一式.zip.md" in r.images
+    assert "メール_attachments/x.exe" not in r.images
+    off = convert(_save(tmp_path, m, "別.eml"), stem="別")
+    assert not any(k.endswith(".md") for k in off.images)                                    # 既定では、Markdown にしない
+
+
+def test_メール_添付のメールも順に開く(tmp_path):
+    inner = _mail(subject="内側のメール"); inner.set_content("内側の本文")
+    inner.add_attachment(_zip_bytes({"a.txt": b"x"}), maintype="application", subtype="zip", filename="深い.zip")
+    outer = _mail(); outer.set_content("外側")
+    outer.add_attachment(inner, filename="転送.eml")
+    r = convert(_save(tmp_path, outer), stem="m", mail_attach_md=True)
+    assert "内側の本文" in r.images["m_attachments/転送.eml.md"].decode("utf-8")
+    # 外側のメール（0 段）→ 添付のメール（1 段）→ その添付の zip（2 段）まで開く
+    assert "m_attachments/転送.eml_attachments/深い.zip_files/a.txt.md" in r.images
+    r1 = convert(_save(tmp_path, outer, "n.eml"), stem="n", mail_attach_md=True, archive_depth=1)
+    assert "n_attachments/転送.eml_attachments/深い.zip_files/a.txt.md" not in r1.images

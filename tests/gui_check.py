@@ -190,7 +190,7 @@ def run():
           ('# 見積書をお送りします' in md, '山田 太郎 (yamada@example.com)' in md, '[見積書(スキャン).pdf](<mail_attachments/見積書(スキャン).pdf>)' in md, '見積書を添付します。' in md),
           (True, True, True, True))
     check('メール: 画面に、種類と添付の件数・実行形式の注意が出る',
-          (js("document.querySelector('#list .row').textContent.includes('メール')"), js("document.getElementById('outpath').textContent.includes('添付 1 件')"),
+          (js("document.querySelector('#list .row').textContent.includes('メール')"), js("document.getElementById('outpath').textContent.includes('添付・zip の中身 1 件')"),
            js("document.getElementById('notes').textContent.includes('setup.exe')")), (True, True, True))
     js("document.getElementById('status').textContent = ''; null")
     import shutil
@@ -208,6 +208,32 @@ def run():
           ('# 日程の調整' in md2, '山田 太郎 (yamada@example.com)' in md2, '候補日.xlsx' in md2, 'ご都合をお知らせください。' in md2,
            js("document.querySelector('#list .row').textContent.includes('メール')")), (True,) * 5)
     check('メール: 「書式つき（HTML）の本文を使う」は、既定でオン', js("document.getElementById('mailHtml').checked"), True)
+    check('添付・zip: 既定は「添付は Markdown にしない」「2 段」「原本は変換できなかったものだけ」',
+          (js("document.getElementById('mailAttachMd').checked"), js("document.getElementById('archiveDepth').value"), js("document.getElementById('archiveOriginals').checked")), (False, '2', False))
+
+    # ---- zip を入力にする／メールの添付を Markdown にする ----
+    import zipfile
+    zp = os.path.join(work, '資料一式.zip')
+    with zipfile.ZipFile(zp, 'w') as zf:
+        zf.writestr('議事/メモ.txt', '会議のメモです。'.encode('utf-8'))
+        zf.writestr('図面.dwg', b'DWG')
+        zf.writestr('setup.exe', b'MZ')
+    js("document.getElementById('status').textContent = ''; null")
+    js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); document.getElementById('btnGo').click(); })(); null" % _json.dumps([zp]))
+    wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60)
+    time.sleep(.5)
+    zmd = open(os.path.join(out, '資料一式.md'), encoding='utf-8').read()
+    check('zip: 目次の .md ができ、中身の変換結果が「…_files」に入る',
+          ('# 資料一式.zip' in zmd, '資料一式_files/議事/メモ.txt.md' in zmd, os.path.isfile(os.path.join(out, '資料一式_files', '議事', 'メモ.txt.md')),
+           os.path.isfile(os.path.join(out, '資料一式_files', '図面.dwg')), os.path.exists(os.path.join(out, '資料一式_files', 'setup.exe'))), (True, True, True, True, False))
+    check('zip: 画面に「zip」と、取り出した件数が出る', (js("document.querySelector('#list .row').textContent.includes('zip')"),
+          js("document.getElementById('outpath').textContent.includes('_files')")), (True, True))
+    js("document.getElementById('status').textContent = ''; null")
+    js("document.getElementById('mailAttachMd').checked = true; document.getElementById('mailAttachMd').dispatchEvent(new Event('change')); null")
+    mail_run(True)
+    check('メール: 「添付も Markdown にする」を入れると、添付の変換結果（または原本のまま残した注意）が出る',
+          ('Markdown' in open(os.path.join(out, 'mail.md'), encoding='utf-8').read() or '変換できません' in open(os.path.join(out, 'mail.md'), encoding='utf-8').read()), True)
+    js("document.getElementById('mailAttachMd').checked = false; document.getElementById('mailAttachMd').dispatchEvent(new Event('change')); null")
     js("document.getElementById('attachments').checked = true; null")
     js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); })(); null" % _json.dumps([os.path.join(src, 'a.html'), os.path.join(src, 'c.pdf')]))
     time.sleep(.5)                                       # 次の検査のために、一覧を元の 2 件に戻す
@@ -282,7 +308,7 @@ def run():
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
     time.sleep(.6)
-    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.2.0')"),
+    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.3.0')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
     # ---- ログのオン・オフ（「このアプリについて」の中）----
     def ask(expr):

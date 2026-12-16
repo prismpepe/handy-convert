@@ -24,7 +24,7 @@ import winplace
 from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
 APP_NAME = "Handy Convert"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
@@ -42,6 +42,14 @@ KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Wo
 def resource_path(name):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
+
+
+def _depth(v):
+    """zip などの入れ子を開く段数（1〜3。既定 2）。"""
+    try:
+        return max(1, min(3, int(v)))
+    except (TypeError, ValueError):
+        return 2
 
 
 def expand_paths(paths):
@@ -222,7 +230,10 @@ class Api:
                    "main_only": bool((options or {}).get("main_only")),
                    "bullets": (options or {}).get("bullets") is not False,
                    "attachments": (options or {}).get("attachments") is not False,
-                   "mail_html": (options or {}).get("mail_html") is not False}
+                   "mail_html": (options or {}).get("mail_html") is not False,
+                   "mail_attach_md": bool((options or {}).get("mail_attach_md")),
+                   "archive_depth": _depth((options or {}).get("archive_depth")),
+                   "archive_originals": bool((options or {}).get("archive_originals"))}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
@@ -269,7 +280,8 @@ class Api:
             return
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
         try:
-            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"])
+            r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"],
+                        mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
@@ -282,7 +294,7 @@ class Api:
             return
         with self._lock:
             self._md[i] = r.markdown
-        files = sum(1 for k in r.images if "_attachments/" in k)      # メールの添付（原本）。画像とは数えない
+        files = sum(1 for k in r.images if "_attachments/" in k or "_files/" in k)      # メールの添付・zip の中身。画像とは数えない
         self._set(i, status="ok", out=out, warnings=list(r.warnings), images=len(r.images) - files, files=files, chars=len(r.markdown))
 
     def poll(self):

@@ -16,7 +16,7 @@ def free_stem(out_dir, stem):
     """同名の出力（.md と、画像のフォルダー）が無い名前を返す。あれば「名前 (2)」「名前 (3)」…。"""
     n, name = 1, stem
     while os.path.exists(os.path.join(out_dir, name + ".md")) or os.path.exists(os.path.join(out_dir, name + "_images")) \
-            or os.path.exists(os.path.join(out_dir, name + "_attachments")):
+            or os.path.exists(os.path.join(out_dir, name + "_attachments")) or os.path.exists(os.path.join(out_dir, name + "_files")):
         n += 1
         name = "%s (%d)" % (stem, n)
     return name
@@ -49,11 +49,15 @@ def main(argv=None):
     ap.add_argument("--bullets", action="store_true", help="Markdown / テキストの箇条書きの記号（* + ・ • ●）を - にそろえる")
     ap.add_argument("--no-attachments", action="store_true", help="メール（.eml）の添付ファイルを取り出さない（既定は取り出す）")
     ap.add_argument("--mail-text", action="store_true", help="メール（.eml / .msg）は、書式つき（HTML）ではなく、テキスト版の本文を使う")
+    ap.add_argument("--attach-md", action="store_true", help="メールの添付ファイル（zip の中も）を、Markdown にする（既定は、原本を取り出すだけ）")
+    ap.add_argument("--depth", type=int, default=2, help="zip などの入れ子を、何段まで開くか（1〜3。既定 2）")
+    ap.add_argument("--keep-originals", action="store_true", help="zip の中のファイルは、変換できたものの原本も置く（既定は、変換できなかったものだけ）")
     args = ap.parse_args(argv)
     failed = 0
     for src in args.files:
         try:
-            r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments, mail_html=not args.mail_text)
+            r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments, mail_html=not args.mail_text,
+                        mail_attach_md=args.attach_md, archive_depth=args.depth, archive_originals=args.keep_originals)
             out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
             print("変換しました: %s（画像・添付 %d 点）" % (out, len(r.images)))
             for w in r.warnings:

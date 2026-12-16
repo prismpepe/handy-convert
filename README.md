@@ -31,7 +31,8 @@ Python と pywebview で作り（Microsoft Edge の WebView2 の中で動きま�
 | Word | .docx |
 | Excel | .xlsx .xlsm |
 | PowerPoint | .pptx |
-| メール | .eml .msg（添付ファイルは原本を取り出してリンク。Outlook からのドロップも可） |
+| メール | .eml .msg（添付ファイルは原本を取り出してリンク。設定で、添付も Markdown に。Outlook からのドロップも可） |
+| zip | .zip（中の文書を順に Markdown にし、最上位の .md は目次。入れ子は 2 段まで（1〜3 段）） |
 | 旧 Office（LibreOffice Portable で新形式へ変換してから読む） | .doc .xls .ppt |
 | PDF（文字の層があるもの） | .pdf |
 | 表・JSON・Jupyter・テキスト | .csv .tsv .json .ipynb .txt .md |
