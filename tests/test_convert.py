@@ -1163,14 +1163,15 @@ def test_メール_添付のメールも順に開く(tmp_path):
     assert "n_attachments/転送.eml_attachments/深い.zip_files/a.txt.md" not in r1.images
 
 
-def test_zip_元が_md_のときは_md_を足さない(tmp_path):
-    z = _zip_file(tmp_path, {"メモ.md": "- 項目\n".encode("utf-8"), "計画.markdown": b"# \xe8\xa8\x88\xe7\x94\xbb\n", "a.txt": b"t", "a.md.txt": b"u"})
-    r = convert(z, stem="z", archive_originals=True)
-    assert "z_files/メモ.md" in r.images and "z_files/メモ.md.md" not in r.images
-    assert "z_files/計画.md" in r.images                                   # .markdown は .md にそろう
-    assert "z_files/a.txt.md" in r.images and "z_files/a.md.txt.md" in r.images
-    assert "[メモ.md](z_files/メモ.md)" in r.markdown
-    assert r.images["z_files/メモ (2).md"] == "- 項目\n".encode("utf-8")      # 原本も置く設定のとき、変換結果と原本が、名前で衝突しない
+def test_zip_変換結果の名前は元の名前に_md_を1つ足す(tmp_path):
+    z = _zip_file(tmp_path, {"メモ.md": "- 項目\n".encode("utf-8"), "メモ.md.md": b"x", "計画.markdown": b"# k\n", "a.txt": b"t"})
+    r = convert(z, stem="z")
+    assert "z_files/メモ.md.md" in r.images and "z_files/メモ.md.md.md" in r.images        # 元が .md.md なら、.md.md.md
+    assert "z_files/計画.markdown.md" in r.images and "z_files/a.txt.md" in r.images
+    assert "[メモ.md.md](z_files/メモ.md.md)" in r.markdown
+    r2 = convert(_zip_file(tmp_path, {"メモ.md": "- 項目\n".encode("utf-8")}, "b.zip"), stem="b", archive_originals=True)
+    assert r2.images["b_files/メモ.md"] == "- 項目\n".encode("utf-8") and "b_files/メモ.md.md" in r2.images     # 原本と変換結果は、衝突しない
+    assert not any("(2)" in k for k in r2.images)
 
 
 def test_zip_拡張子の無い文字のファイルは変換する(tmp_path):
