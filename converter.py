@@ -110,12 +110,28 @@ def notes_comment(warnings):
 
 
 def finalize_notes(result, options, kind=None):
-    """注意があれば、その全文を、末尾のコメントとして付ける（options["notes"] が偽なら付けない。既定は付ける）。
-    メールと zip は、自分で、添付の一覧・目次の表の直下に入れる（末尾には付けない）。zip・添付の中の文書は、親の側に書く。"""
+    """注意があれば、その全文を、先頭（最初の見出しの直後。見出しがなければ、ファイルの最初）に、コメントとして付ける
+    （options["notes"] が偽なら付けない。既定は付ける）。末尾だと、長い文書で気付かれないため。
+    メールと zip は、自分で、添付の一覧・目次の表の直下に入れる。zip・添付の中の文書は、親の側に書く。"""
     if kind in ("mail", "archive") or options.get("_nested"):
         return
     if result.warnings and options.get("notes", True) is not False:
-        result.markdown = result.markdown.rstrip() + "\n\n" + notes_comment(result.warnings)
+        result.markdown = insert_after_title(result.markdown, notes_comment(result.warnings))
+
+
+def insert_after_title(markdown, block):
+    """Markdown の最初の見出し行（# …。コードブロックより前にあるもの）の直後に block を入れる。無ければ、先頭に入れる。
+    改行は、元の Markdown に合わせる（CRLF の文書に、LF を混ぜない）。"""
+    nl = "\r\n" if "\r\n" in markdown else "\n"
+    blk = block.rstrip("\n").replace("\n", nl)
+    lines = markdown.split("\n")
+    for i, line in enumerate(lines):
+        if re.match(r"^\s*(```|~~~)", line):
+            break                                                  # コードブロックの中は、見出しとみなさない
+        if re.match(r"^#{1,6}\s", line):
+            rest = "\n".join(lines[i + 1:]).lstrip("\r\n")
+            return "\n".join(lines[:i + 1]).rstrip("\r") .rstrip("\n") + nl * 2 + blk + nl * 2 + rest
+    return blk + nl * 2 + markdown.lstrip("\r\n")
 
 
 def _convert_legacy(path, stem, options):

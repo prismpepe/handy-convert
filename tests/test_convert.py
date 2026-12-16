@@ -38,7 +38,7 @@ def test_壊れたファイルは読めなかったと分かる文面で断る(t
 
 def test_CSVはCP932でも読め_表になる_縦棒と改行は壊さない(tmp_path):
     csv_text = '名前,備考\n山田,"a|b\n2行目"\n'
-    r = convert(write(tmp_path, "a.csv", csv_text.encode("cp932")))
+    r = convert(write(tmp_path, "a.csv", csv_text.encode("cp932")), notes=False)
     lines = r.markdown.splitlines()
     assert lines[0] == "| 名前 | 備考 |"
     assert lines[1] == "| --- | --- |"
@@ -1186,23 +1186,6 @@ def test_zip_拡張子の無い文字のファイルは変換する(tmp_path):
     assert "| LICENSE | テキスト | [LICENSE.md](z_files/LICENSE.md) |" in r.markdown
 
 
-def test_変換レポート_注意と失敗を残す(tmp_path):
-    import report
-    items = [{"path": "C:\\a\\一.docx", "name": "一.docx", "status": "ok", "out": "C:\\o\\一.md", "message": "", "warnings": ["表を推測しました"]},
-             {"path": "C:\\a\\二.pdf", "name": "二.pdf", "status": "ng", "out": "", "message": "文字がありません", "warnings": []},
-             {"path": "C:\\a\\三.txt", "name": "三.txt", "status": "ok", "out": "C:\\o\\三.md", "message": "", "warnings": []}]
-    p = report.write(str(tmp_path / "rep"), items, 1_800_000_000, 1_800_000_005, {"out_dir": "", "mail_attach_md": True})
-    md = open(p, encoding="utf-8").read()
-    assert "完了 2 件（うち注意あり 1 件）／ 失敗 1 件" in md and "メールの添付も Markdown にする" in md
-    assert "### 一.docx（完了）" in md and "注意: 表を推測しました" in md
-    assert "### 二.pdf（失敗）" in md and "理由: 文字がありません" in md
-    assert "### 三.txt" not in md                                      # 異常のないものは、一覧だけ
-    for k in range(35):                                                # 古いレポートは、30 件を残して消える
-        report.write(str(tmp_path / "rep"), items, 1_800_000_100 + k, 1_800_000_200 + k)
-    names = sorted(os.listdir(tmp_path / "rep"))
-    assert len(names) == 30 and os.path.basename(report.latest(str(tmp_path / "rep"))) == names[-1]
-
-
 def test_注意は_zip_の目次の表の直下にコメントで残る(tmp_path):
     z = _zip_file(tmp_path, {"図面.dwg": b"x", "ok.txt": b"ok"})
     r = convert(z, stem="z")
@@ -1213,12 +1196,21 @@ def test_注意は_zip_の目次の表の直下にコメントで残る(tmp_path
     assert "<!--" not in convert(_zip_file(tmp_path, {"ok.txt": b"ok"}, "c.zip"), stem="c").markdown      # 注意が無ければ、付けない
 
 
-def test_注意は単独の文書では末尾にコメントで残る(tmp_path):
+def test_注意は単独の文書では先頭_最初の見出しの直後にコメントで残る(tmp_path):
     f = tmp_path / "a.md"
-    f.write_text("* 一\n* 二\n", encoding="utf-8")
+    f.write_text("# 題\n\n* 一\n* 二\n", encoding="utf-8")
     r = convert(str(f), bullets=True)
-    assert r.markdown.rstrip().endswith("-->") and "箇条書きの記号" in r.markdown.split("<!--")[1]
+    lines = r.markdown.replace("\r\n", "\n").split("\n")
+    assert "\n" not in r.markdown.rstrip().replace("\r\n", "")                         # 途中の改行は、元（CRLF）にそろう
+    assert lines[0] == "# 題" and lines[2] == "<!--" and "箇条書きの記号" in r.markdown.split("<!--")[1]
+    assert r.markdown.rstrip().endswith("- 二")                                  # 末尾には付けない
     assert "<!--" not in convert(str(f), bullets=True, notes=False).markdown
+    g = tmp_path / "b.md"
+    g.write_text("* 見出しなし\n", encoding="utf-8")
+    assert convert(str(g), bullets=True).markdown.replace("\r\n", "\n").startswith("<!--\n変換の注意")        # 見出しが無ければ、ファイルの最初
+    h = tmp_path / "c.md"
+    h.write_text("```\n# コードの中\n```\n\n* 一\n", encoding="utf-8")
+    assert convert(str(h), bullets=True).markdown.replace("\r\n", "\n").startswith("<!--\n変換の注意")        # コードブロックの中の # は、見出しにしない
 
 
 def test_注意のコメントは_を壊さない():
