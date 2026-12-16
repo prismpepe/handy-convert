@@ -44,6 +44,7 @@ try {
   await pick('AIの回答.md'); await shot('bullets');
   if (await ev(`!!Array.from(document.querySelectorAll('#list .row')).find(r => r.querySelector('.nm').textContent === '旧形式の収支表.xls')`)) { await pick('旧形式の収支表.xls'); await shot('legacy'); }
   await pick('見積の依頼.msg'); await shot('mail');
+  await pick('管理組合の資料.zip'); await shot('zip');
   await pick('スキャン.pdf'); await shot('ocr');
   // ---- クリップボードから変換 ----
   await ev(`document.getElementById('tabPaste').click()`); await sleep(400);

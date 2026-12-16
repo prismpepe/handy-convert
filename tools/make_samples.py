@@ -77,4 +77,13 @@ if so:
     subprocess.run([so, "--headless", "--norestore", "-env:UserInstallation=file:///" + tmp.replace("\\", "/") + "/p",
                     "--convert-to", "xls", "--outdir", d, os.path.join(d, "収支計算書.xlsx")], capture_output=True, timeout=180)
     os.replace(os.path.join(d, "収支計算書.xls"), os.path.join(d, "旧形式の収支表.xls"))
+# zip（目次の見本。変換できるもの・できないもの・取り出さないものを、1 つずつ入れる）
+import zipfile   # noqa: E402
+with zipfile.ZipFile(os.path.join(d, "管理組合の資料.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    z.write(os.path.join(d, "議事録.docx"), "総会/議事録.docx")
+    z.write(os.path.join(d, "収支計算書.xlsx"), "会計/収支計算書.xlsx")
+    z.write(os.path.join(d, "スキャン.pdf"), "会計/領収書のスキャン.pdf")
+    z.writestr("LICENSE", "利用規約（見本）\n".encode("utf-8"))
+    z.writestr("図面/配置図.dwg", b"DWG")
+    z.writestr("setup.exe", b"MZ")
 print(d)
