@@ -263,10 +263,13 @@ def _sub_options(options, nest):
 
 def _do_document(m, name, out_dir, row, sink, result, options, nest, budget):
     images = sink.images
-    uname, n = name, 1
+    # 変換結果の名前は、元の名前に .md を足す（a.txt と a.docx が衝突しない）。元が Markdown のときは、足さない（.md.md を避ける）
+    ext = posixpath.splitext(name)[1].lower()
+    base = name[:-len(ext)] if ext in (".md", ".markdown") else name
+    uname, n = base, 1
     while "%s/%s.md" % (out_dir, uname) in images:
         n += 1
-        uname = "%s (%d)" % (name, n)
+        uname = "%s (%d)" % (base, n)
     tmp = tempfile.mkdtemp(prefix="handy_embed_")
     try:
         path = os.path.join(tmp, name)
