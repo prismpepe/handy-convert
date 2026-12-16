@@ -985,3 +985,32 @@ def test_ドロップの実パス_名前が食い違っても順に当てる():
     assert hc.dropped_paths_robust(ev) == ["C:\\x\\a.msg"]
     # 受け取りが無ければ、場所なし（空）
     assert hc.dropped_paths_robust({"dataTransfer": {"files": [{"name": "b.msg"}]}}) == []
+
+
+def _偽のダイアログ(monkeypatch, 書き込む):
+    """「ファイルを選ぶ」の Windows ダイアログを、決まった結果を書き込む偽物に差し替える（利用者の画面に何も出さない）。"""
+    import ctypes
+    import handy_convert
+
+    def fake(ofn_ref):
+        ofn = ofn_ref._obj
+        n = len(書き込む)
+        addr = ctypes.c_void_p.from_buffer(ofn, type(ofn).lpstrFile.offset).value        # lpstrFile は、文字列に化けずに、番地で取る
+        ctypes.memmove(addr, 書き込む.encode("utf-16-le"), n * 2)
+        return 1
+
+    class FakeComdlg:
+        GetOpenFileNameW = staticmethod(fake)
+
+    monkeypatch.setattr(handy_convert.dialogs, "comdlg32", FakeComdlg)
+    return handy_convert
+
+
+def test_ファイルを選ぶ_複数選択の結果を読める(monkeypatch):
+    h = _偽のダイアログ(monkeypatch, "C:\\資料\0見積.docx\0表.xlsx\0\0")
+    assert h.pick_documents(None) == ["C:\\資料\\見積.docx", "C:\\資料\\表.xlsx"]
+
+
+def test_ファイルを選ぶ_1つだけ選ぶとフルパス(monkeypatch):
+    h = _偽のダイアログ(monkeypatch, "C:\\資料\\見積.docx\0\0")
+    assert h.pick_documents(None) == ["C:\\資料\\見積.docx"]

@@ -93,7 +93,7 @@ def pick_documents(initial_dir=None):
                  | dialogs.OFN_NOCHANGEDIR | 0x200)          # 0x200 = OFN_ALLOWMULTISELECT
     if not dialogs.comdlg32.GetOpenFileNameW(ctypes.byref(ofn)):
         return []
-    return parse_multiselect(buf.raw)
+    return parse_multiselect(buf[:])            # buf は文字（wchar）の配列。bytes の .raw は無い
 
 
 def parse_multiselect(raw):
