@@ -257,7 +257,8 @@ class Api:
                    "mail_html": (options or {}).get("mail_html") is not False,
                    "mail_attach_md": bool((options or {}).get("mail_attach_md")),
                    "archive_depth": _depth((options or {}).get("archive_depth")),
-                   "archive_originals": bool((options or {}).get("archive_originals"))}
+                   "archive_originals": bool((options or {}).get("archive_originals")),
+                   "notes": (options or {}).get("notes") is not False}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
@@ -313,7 +314,7 @@ class Api:
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
         try:
             r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"],
-                        mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"])
+                        mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"], notes=opt["notes"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)

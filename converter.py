@@ -102,18 +102,35 @@ def kind_of(path):
     return _KINDS.get(ext) or ("legacy" if ext in _LEGACY else None)
 
 
+def notes_comment(warnings):
+    """注意の全文を、Markdown の末尾に付ける HTML コメントにする（画面には出ず、検索の対象にもしない）。
+    あとから、変換後の Markdown だけを見て、何が欠けているかを確かめられるようにする。"""
+    body = "\n".join("- " + str(w).replace("\n", " ").replace("--", "- -") for w in warnings)
+    return "<!--\n変換の注意（Handy Convert。このコメントは、表示されません。検索の対象にしないでください）\n%s\n-->\n" % body
+
+
+def finalize_notes(result, options, kind=None):
+    """注意があれば、その全文を、末尾のコメントとして付ける（options["notes"] が偽なら付けない。既定は付ける）。
+    メールと zip は、自分で、添付の一覧・目次の表の直下に入れる（末尾には付けない）。zip・添付の中の文書は、親の側に書く。"""
+    if kind in ("mail", "archive") or options.get("_nested"):
+        return
+    if result.warnings and options.get("notes", True) is not False:
+        result.markdown = result.markdown.rstrip() + "\n\n" + notes_comment(result.warnings)
+
+
 def _convert_legacy(path, stem, options):
     import shutil
     import conv_legacy
     ext = os.path.splitext(path)[1].lower()
     modern, work = conv_legacy.to_modern(path, ext)
     try:
-        result = convert(modern, stem=stem, **options)
+        result = convert(modern, stem=stem, **dict(options, notes=False))      # 注意のコメントは、旧形式の注意を足してから付ける
     finally:
         shutil.rmtree(work, ignore_errors=True)
     result.warnings.insert(0, "旧形式（%s）のため、LibreOffice で .%s に変換してから読みました。"
                            "変換で書式が変わっている可能性があります。"
                            % (ext, conv_legacy.TARGETS[ext]))
+    finalize_notes(result, options)
     return result
 
 
@@ -159,4 +176,5 @@ def convert(path, **options):
                            % (os.path.basename(path), type(e).__name__, e))
     result.images.update(sink.images)
     result.markdown = result.markdown.rstrip() + "\n"
+    finalize_notes(result, options, kind)
     return result

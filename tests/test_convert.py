@@ -175,7 +175,7 @@ def test_Excelはシートごとに見出しと表_日付と整数を読める�
     wb.create_sheet("空")
     path = str(tmp_path / "x.xlsx")
     wb.save(path)
-    r = convert(path)
+    r = convert(path, notes=False)
     assert "## 売上" in r.markdown and "| 2026-12-14 | 1500 | a\\|b |" in r.markdown
     assert "（空のシートです）" in r.markdown
     assert "隠し" not in r.markdown and any("隠し" in w for w in r.warnings)
@@ -574,7 +574,7 @@ def test_bullets_normalized(tmp_path):
            "**太字** は触らない\n*強調*も触らない\n* * *\n- すでにハイフン\n"
            "```\n* コードの中\n・そのまま\n```\n・コードの後\n")
     f = tmp_path / "a.md"; f.write_bytes(src.encode("utf-8"))
-    r = convert(str(f), bullets=True)
+    r = convert(str(f), bullets=True, notes=False)
     assert r.markdown == ("- 一つ目\n- 二つ目\n- 全角の中黒\n  - 入れ子の中黒\n    - 入れ子の星\n"
                           "**太字** は触らない\n*強調*も触らない\n* * *\n- すでにハイフン\n"
                           "```\n* コードの中\n・そのまま\n```\n- コードの後\n")
@@ -589,7 +589,7 @@ def test_bullets_off_leaves_text(tmp_path):
 
 def test_bullets_keep_crlf(tmp_path):
     f = tmp_path / "c.md"; f.write_bytes("* 一\r\n・二\r\n* * *\r\n".encode("utf-8"))
-    assert convert(str(f), bullets=True).markdown == "- 一\r\n- 二\r\n* * *\n"
+    assert convert(str(f), bullets=True, notes=False).markdown == "- 一\r\n- 二\r\n* * *\n"
 
 
 # ---- 貼り付け ----
@@ -775,7 +775,7 @@ def test_eml_テキスト版を優先_htmlの表は注意(tmp_path):
     m = _mail()
     m.set_content("テキスト版の本文です。")
     m.add_alternative("<html><body><table><tr><td>A</td></tr></table><p>HTML 版</p></body></html>", subtype="html")
-    r = convert(_save(tmp_path, m), mail_html=False)                  # テキスト版を使う設定
+    r = convert(_save(tmp_path, m), mail_html=False, notes=False)                  # テキスト版を使う設定
     assert "テキスト版の本文です。" in r.markdown and "HTML 版" not in r.markdown
     assert any("HTML 版にある表・画像は反映していません" in w for w in r.warnings)
 
@@ -1201,3 +1201,50 @@ def test_変換レポート_注意と失敗を残す(tmp_path):
         report.write(str(tmp_path / "rep"), items, 1_800_000_100 + k, 1_800_000_200 + k)
     names = sorted(os.listdir(tmp_path / "rep"))
     assert len(names) == 30 and os.path.basename(report.latest(str(tmp_path / "rep"))) == names[-1]
+
+
+def test_注意は_zip_の目次の表の直下にコメントで残る(tmp_path):
+    z = _zip_file(tmp_path, {"図面.dwg": b"x", "ok.txt": b"ok"})
+    r = convert(z, stem="z")
+    table_end = r.markdown.index("<!--")
+    assert r.markdown[:table_end].rstrip().endswith("|")                           # 表の直下（末尾ではない位置が、表のすぐ後）
+    assert r.markdown.count("<!--") == 1 and "- 変換の対象外の形式のファイルが 1 件あります" in r.markdown
+    assert "<!--" not in convert(z, stem="z", notes=False).markdown
+    assert "<!--" not in convert(_zip_file(tmp_path, {"ok.txt": b"ok"}, "c.zip"), stem="c").markdown      # 注意が無ければ、付けない
+
+
+def test_注意は単独の文書では末尾にコメントで残る(tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text("* 一\n* 二\n", encoding="utf-8")
+    r = convert(str(f), bullets=True)
+    assert r.markdown.rstrip().endswith("-->") and "箇条書きの記号" in r.markdown.split("<!--")[1]
+    assert "<!--" not in convert(str(f), bullets=True, notes=False).markdown
+
+
+def test_注意のコメントは_を壊さない():
+    from converter import notes_comment
+    c = notes_comment(["危険な -- 並び --> と、改行\nを含む"])
+    assert c.count("-->") == 1 and c.endswith("-->\n") and "危険な - - 並び - ->" in c
+
+
+def test_注意の見出し_欠落を優先する():
+    import conv_embed
+    ws = ["「a.pdf」: 各シートの 1 行目を見出しにしました。", "「a.pdf」: 文字のないページがあります（3、4、5 ページ）。画像だけのページは、OCR が必要です。"]
+    assert conv_embed.headline(ws) == "文字のないページがあります"
+    assert conv_embed.headline(["表を推測しました。"]) == "表を推測しました"
+    assert conv_embed.headline([]) == ""
+
+
+def test_メール_注意は添付の一覧の直下にコメントで残る(tmp_path):
+    m = _mail(); m.set_content("本文")
+    m.add_attachment(b"x", maintype="application", subtype="octet-stream", filename="図面.dwg")
+    m.add_attachment(_zip_bytes({"図.dwg": b"y"}), maintype="application", subtype="zip", filename="一式.zip")
+    m.add_attachment("* 一\n* 二\n".encode("utf-8"), maintype="text", subtype="markdown", filename="メモ.md")
+    r = convert(_save(tmp_path, m), stem="m", mail_attach_md=True, bullets=True)
+    head = r.markdown.split("\n---\n")[0]
+    assert "（注意 1 件: 変換の対象外の形式のファイルが 1 件あります）" in head            # zip の行に、何の注意かが出る
+    assert "（Markdown にしていません: 変換の対象外の形式です）" in head
+    assert head.rstrip().endswith("-->") and head.index("添付ファイル（3 件）") < head.index("<!--")   # ヘッダーの、添付の一覧の直下
+    assert "箇条書きの記号" in head.split("<!--")[1]                                          # 添付 .md の注意も、親のコメントに入る
+    assert "<!--" not in r.images["m_attachments/メモ.md.md"].decode("utf-8")           # 添付の変換結果の末尾には、付けない（親に書く）
+    assert "<!--" in r.images["m_attachments/一式.zip.md"].decode("utf-8")              # 入れ子の zip の目次には、表の直下に付く

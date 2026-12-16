@@ -30,8 +30,8 @@ def convert(path, kind, sink, result, **options):
     name = os.path.basename(path)
     title = "%s" % name
     info = ["元のファイル: %s（%s、ファイル %d 件）" % (name, conv_embed.human_size(os.path.getsize(path)), len(members))]
-    result.markdown = conv_embed.build_index(title, rows, "", info)
     if not members:
         result.warnings.append("zip の中に、取り出せるファイルがありません。")
     elif not any(r["state"] == "ok" for r in rows):
         result.warnings.append("zip の中に、変換できたファイルがありません（目次だけを作りました）。")
+    result.markdown = conv_embed.build_index(title, rows, "", info, result.warnings, options.get("notes", True) is not False)   # 注意は、表の直下に

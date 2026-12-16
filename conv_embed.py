@@ -42,6 +42,21 @@ MAX_MEMBERS = 200                      # 1 つの zip から出すファイル�
 MAX_DOCS = 1000                        # 1 回の変換で、変換する文書の数
 MAX_RATIO = 1000                       # 圧縮率（これを超え、かつ大きいものは、展開しない）
 
+_LOSSY = ("文字のない", "文字が無く", "残っています", "省きました", "落とし", "取り出していません", "読めません", "展開していません")
+
+
+def headline(warnings):
+    """注意の見出し（短い 1 句）。内容が欠けるものを優先する（「注意 3 件」だけでは、欠落に気付けない）。"""
+    if not warnings:
+        return ""
+    w = next((x for x in warnings if any(k in x for k in _LOSSY)), warnings[0])
+    w = w.split("：", 1)[-1] if w.startswith("「") else w          # 「ファイル名」: の部分は、一覧では要らない
+    w = w.split(": ", 1)[-1] if w.startswith("「") else w
+    for sep in ("（", "。"):
+        w = w.split(sep, 1)[0]
+    return w if len(w) <= 36 else w[:36] + "…"
+
+
 _KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint",
                "pdf": "PDF", "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト",
                "archive": "zip"}
@@ -202,7 +217,7 @@ def convert_members(members, folder, sink, result, options, nest, budget):
     keep_orig = bool(options.get("archive_originals"))
     images = sink.images
     for m in members:
-        row = {"path": m.path, "label": "", "md": None, "orig": m.orig, "note": "", "nwarn": 0, "state": "skip", "data_missing": m.data is None}
+        row = {"path": m.path, "label": "", "md": None, "orig": m.orig, "note": "", "nwarn": 0, "state": "skip", "data_missing": m.data is None, "head": ""}
         rows.append(row)
         parts = _clean_path(m.path)
         if parts is None:
@@ -298,6 +313,7 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sni
             f.write(m.data)
         opts = _sub_options(options, nest + 1)
         opts["_budget"] = budget
+        opts["_nested"] = True                 # 注意は、親の目次・添付の一覧の直下に書く（子の末尾には付けない）
         r = convert(path, stem=uname, **opts)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -305,7 +321,7 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sni
         images["%s/%s" % (out_dir, rel)] = data
     row["md"] = "%s/%s.md" % (out_dir, uname)
     images[row["md"]] = r.markdown.encode("utf-8")
-    row.update(state="ok", nwarn=len(r.warnings))
+    row.update(state="ok", nwarn=len(r.warnings), head=headline(r.warnings))
     for w in r.warnings:
         result.warnings.append("「%s」: %s" % (m.path, w))
 
@@ -313,15 +329,19 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sni
 def _do_archive(m, name, out_dir, row, sink, result, options, nest, budget):
     images = sink.images
     members, warns = read_zip(io.BytesIO(m.data), budget)
+    start = len(result.warnings)
     for w in warns:
         result.warnings.append("「%s」: %s" % (m.path, w))
     idx = _put(images, "%s/%s.md" % (out_dir, name), b"")
     child_folder = idx[:-3] + "_files"
     rows = convert_members(members, child_folder, sink, result, options, nest + 1, budget)
-    images[idx] = build_index("%s" % name, rows, posixpath.dirname(idx), ["元のファイル: %s（%s、ファイル %d 件）" % (name, human_size(len(m.data)), len(members))]).encode("utf-8")
+    images[idx] = build_index("%s" % name, rows, posixpath.dirname(idx), ["元のファイル: %s（%s、ファイル %d 件）" % (name, human_size(len(m.data)), len(members))],
+                              result.warnings[start:], options.get("notes", True) is not False).encode("utf-8")
     row["md"] = idx
     row["state"] = "ok"
     row["note"] = _summary(rows)
+    nested = result.warnings[start:]
+    row.update(nwarn=len(nested), head=headline(nested))          # 中の注意の件数と見出しを、親の一覧に出す
 
 
 def _summary(rows):
@@ -340,7 +360,7 @@ def _cell(s):
     return str(s).replace("|", "\\|").replace("\n", " ")
 
 
-def build_index(title, rows, base_dir, info_lines):
+def build_index(title, rows, base_dir, info_lines, notes=None, with_notes=True):
     """目次（zip の中身の一覧）を Markdown にする。リンクは、この目次を置くフォルダー（base_dir）からの相対にする。"""
     def link(rel):
         return md_link(posixpath.relpath(rel, base_dir) if base_dir else rel)
@@ -365,6 +385,9 @@ def build_index(title, rows, base_dir, info_lines):
                 res = ""
             status = r["note"]
             if r["nwarn"]:
-                status = (status + "、" if status else "") + "注意 %d 件" % r["nwarn"]
+                status = (status + "、" if status else "") + "注意 %d 件" % r["nwarn"] + ("（%s）" % r["head"] if r.get("head") else "")
             lines.append("| %s | %s | %s | %s |" % (_cell(r["path"]), _cell(r["label"]), res, _cell(status)))
+    if notes and with_notes:
+        from converter import notes_comment
+        lines += ["", notes_comment(notes).rstrip("\n")]                  # 表の直下に、注意の全文（コメント。表示されず、検索の対象にもしない）
     return "\n".join(lines) + "\n"

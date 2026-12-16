@@ -107,6 +107,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
       <label title="メール（.eml）の添付ファイルを、原本のまま「…_attachments」フォルダーへ取り出し、Markdown からリンクします。Markdown には変換しません。実行できる形式（.exe など）は取り出しません"><input type="checkbox" id="attachments" checked> メールの添付ファイルを取り出す</label>
+      <label title="変換で欠けたもの・推測したものの注意を、変換した Markdown の末尾に、HTML のコメントで残します（画面には表示されず、検索の対象にもなりません。Markdown の元の文字を見れば、あとから確かめられます）。外すと、画面と変換レポートにだけ出ます"><input type="checkbox" id="notesOn" checked> 注意を、Markdown の末尾にコメントで残す</label>
       <label title="メールの添付ファイルを、Markdown にも変換します（Word・Excel・PDF などと、zip の中身。原本は、上の設定どおりに取り出します）。変換できないもの（スキャン PDF など）は、原本のまま残し、注意に出します。時間がかかることがあります"><input type="checkbox" id="mailAttachMd"> メールの添付ファイルも Markdown にする（zip の中も）</label>
       <div class="line"><span title="zip の中の zip、メールに添付されたメールを、どこまで開くか。最上位の zip を 1 段目と数えます">入れ子を開く段数</span>
         <select id="archiveDepth"><option value="1">1 段</option><option value="2" selected>2 段</option><option value="3">3 段</option></select></div>
@@ -271,12 +272,12 @@ async function showDetail() {
 
 function outOptions() {
   const mode = document.querySelector('input[name=out]:checked').value;
-  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked, mail_html: $('mailHtml').checked, mail_attach_md: $('mailAttachMd').checked, archive_depth: parseInt($('archiveDepth').value, 10) || 2, archive_originals: $('archiveOriginals').checked };
+  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked, mail_html: $('mailHtml').checked, mail_attach_md: $('mailAttachMd').checked, archive_depth: parseInt($('archiveDepth').value, 10) || 2, archive_originals: $('archiveOriginals').checked, notes: $('notesOn').checked };
 }
 
 async function savePrefs() {
   const o = outOptions();
-  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html, mail_attach_md: o.mail_attach_md, archive_depth: o.archive_depth, archive_originals: o.archive_originals });
+  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html, mail_attach_md: o.mail_attach_md, archive_depth: o.archive_depth, archive_originals: o.archive_originals, notes: o.notes });
 }
 
 $('btnPick').onclick = async () => addResult(await api.pick_files());
@@ -285,7 +286,7 @@ $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
 };
-for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml, #mailAttachMd, #archiveDepth, #archiveOriginals')) el.onchange = savePrefs;
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml, #mailAttachMd, #archiveDepth, #archiveOriginals, #notesOn')) el.onchange = savePrefs;
 
 $('btnGo').onclick = async () => {
   const o = outOptions();
@@ -353,6 +354,7 @@ window.addEventListener('pywebviewready', async () => {
   $('mailAttachMd').checked = prefs.mail_attach_md === true;
   $('archiveDepth').value = String([1, 2, 3].includes(prefs.archive_depth) ? prefs.archive_depth : 2);
   $('archiveOriginals').checked = prefs.archive_originals === true;
+  $('notesOn').checked = prefs.notes !== false;
   $('pasteAuto').checked = prefs.paste_autocopy === true;
   $('pasteBullets').checked = prefs.paste_bullets !== false;
   await refresh();

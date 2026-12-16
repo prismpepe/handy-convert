@@ -52,12 +52,13 @@ def main(argv=None):
     ap.add_argument("--attach-md", action="store_true", help="メールの添付ファイル（zip の中も）を、Markdown にする（既定は、原本を取り出すだけ）")
     ap.add_argument("--depth", type=int, default=2, help="zip などの入れ子を、何段まで開くか（1〜3。既定 2）")
     ap.add_argument("--keep-originals", action="store_true", help="zip の中のファイルは、変換できたものの原本も置く（既定は、変換できなかったものだけ）")
+    ap.add_argument("--no-notes", action="store_true", help="注意（変換で欠けたもの・推測したもの）を、Markdown の末尾にコメントで残さない（既定は残す）")
     args = ap.parse_args(argv)
     failed = 0
     for src in args.files:
         try:
             r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments, mail_html=not args.mail_text,
-                        mail_attach_md=args.attach_md, archive_depth=args.depth, archive_originals=args.keep_originals)
+                        mail_attach_md=args.attach_md, archive_depth=args.depth, archive_originals=args.keep_originals, notes=not args.no_notes)
             out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
             print("変換しました: %s（画像・添付 %d 点）" % (out, len(r.images)))
             for w in r.warnings:

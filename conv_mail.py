@@ -313,10 +313,13 @@ def _render(m, sink, result, options):
                 if row["md"]:
                     line += "　→ Markdown: [%s](%s)" % (row["md"].rpartition("/")[2], md_link(row["md"]))
                     if row["nwarn"]:
-                        line += "（注意 %d 件）" % row["nwarn"]
+                        line += "（注意 %d 件%s）" % (row["nwarn"], ": " + row["head"] if row.get("head") else "")
                 elif row["note"]:
                     line += "　（Markdown にしていません: %s）" % row["note"]
             lines.append(line)
+    if result.warnings and options.get("notes", True) is not False and not options.get("_nested"):
+        from converter import notes_comment
+        lines += ["", notes_comment(result.warnings).rstrip("\n")]      # 添付の一覧の直下に、注意の全文（コメント。表示されず、検索の対象にもしない）
     lines += ["", "---", "", body]
     result.markdown = "\n".join(lines)
 
