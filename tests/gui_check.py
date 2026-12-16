@@ -174,6 +174,17 @@ def run():
     check('上書き＋本文だけ: 件数は増えず、nav が消える',
           (len([f for f in os.listdir(out) if f.endswith('.md')]), 'メニュー' in open(os.path.join(out, 'a.md'), encoding='utf-8').read()), (5, False))
 
+    # ---- 元が .md: 元と同じ場所に「上書きする」でも、元は壊さず「名前.md.md」に書く ----
+    same = os.path.join(work, 'same'); os.makedirs(same, exist_ok=True)
+    orig_md = os.path.join(same, 'メモ.md'); open(orig_md, 'w', encoding='utf-8', newline='').write('# 題\n\n* 一\n')
+    js("document.querySelector('input[name=out][value=same]').checked = true; document.getElementById('exists').value = 'overwrite'; null")
+    js("(async () => { await api.clear_items(); await api.add_paths(%s); await refresh(); document.getElementById('btnGo').click(); })(); null" % _json.dumps([orig_md]))
+    wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60)
+    time.sleep(.5)
+    check('元が .md（元の場所・上書き）: 元はそのまま、「メモ.md.md」ができる',
+          (open(orig_md, encoding='utf-8', newline='').read(), os.path.exists(orig_md + '.md')), ('# 題\n\n* 一\n', True))
+    js("document.querySelector('input[name=out][value=dir]').checked = true; null")
+
     # ---- メール（.eml）: 添付の原本を取り出す／取り出さない ----
     def mail_run(extract, name='mail.eml'):
         js("document.getElementById('attachments').checked = %s; null" % ('true' if extract else 'false'))
@@ -308,7 +319,7 @@ def run():
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
     time.sleep(.6)
-    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.3.0')"),
+    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.3.1')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
     # ---- ログのオン・オフ（「このアプリについて」の中）----
     def ask(expr):

@@ -24,7 +24,7 @@ import winplace
 from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
 APP_NAME = "Handy Convert"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
@@ -275,7 +275,7 @@ class Api:
     def _convert_one(self, i, opt):
         src = self._items[i]["path"]
         out_dir = opt["out_dir"] or os.path.dirname(os.path.abspath(src))
-        base = os.path.splitext(os.path.basename(src))[0]
+        base = convert_cli.default_stem(src)
         if opt["exists"] == "skip" and os.path.exists(os.path.join(out_dir, base + ".md")):
             self._set(i, status="skip", message="同名の .md がすでにあるので、飛ばしました")
             return

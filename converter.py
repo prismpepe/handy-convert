@@ -159,7 +159,8 @@ def convert(path, **options):
         ext = os.path.splitext(path)[1] or "（拡張子なし）"
         raise Unsupported("対応していない形式です: %s\n対応: %s" % (ext, " ".join(SUPPORTED)))
     # 出力の名前（画像のフォルダー名にも使う）。同名の出力を避けて別名にするとき、呼び出し側が指定する
-    stem = options.pop("stem", None) or os.path.splitext(os.path.basename(path))[0]
+    _name = os.path.basename(path)
+    stem = options.pop("stem", None) or (_name if os.path.splitext(_name)[1].lower() == ".md" else os.path.splitext(_name)[0])   # convert_cli.default_stem と同じ規則
     if kind == "legacy":
         return _convert_legacy(path, stem, options)
     sink = ImageSink(stem)

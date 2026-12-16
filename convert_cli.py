@@ -12,6 +12,13 @@ import sys
 from converter import ConvertError, convert, SUPPORTED
 
 
+def default_stem(src):
+    """出力の名前（.md を付ける前）。元が .md のときだけ、名前ごと使う（メモ.md → メモ.md.md）。
+    そうしないと、元と同じ場所に書くとき、元のファイルと同じ名前になるため。"""
+    name = os.path.basename(src)
+    return name if os.path.splitext(name)[1].lower() == ".md" else os.path.splitext(name)[0]
+
+
 def free_stem(out_dir, stem):
     """同名の出力（.md と、画像のフォルダー）が無い名前を返す。あれば「名前 (2)」「名前 (3)」…。"""
     n, name = 1, stem
@@ -25,9 +32,11 @@ def free_stem(out_dir, stem):
 def write_result(result, src, out_dir, force=False, stem=None):
     """変換結果を書き出す。書いた .md のパスを返す。既存を黙って上書きしない。
     stem を指定したときは、その名前で書く（convert にも同じ stem を渡しておくこと。画像の相対パスが合わなくなる）。"""
-    stem = stem or os.path.splitext(os.path.basename(src))[0]
+    stem = stem or default_stem(src)
     os.makedirs(out_dir, exist_ok=True)
     md_path = os.path.join(out_dir, stem + ".md")
+    if os.path.exists(md_path) and os.path.exists(src) and os.path.samefile(md_path, src):
+        raise ConvertError("元のファイルと同じ名前なので、書きません（元のファイルは上書きしません）: %s" % md_path)
     if os.path.exists(md_path) and not force:
         raise ConvertError("すでにあります: %s（上書きするには --force）" % md_path)
     for rel, data in result.images.items():

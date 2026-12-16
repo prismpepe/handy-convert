@@ -1240,3 +1240,20 @@ def test_メール_注意は添付の一覧の直下にコメントで残る(tmp
     assert "箇条書きの記号" in head.split("<!--")[1]                                          # 添付 .md の注意も、親のコメントに入る
     assert "<!--" not in r.images["m_attachments/メモ.md.md"].decode("utf-8")           # 添付の変換結果の末尾には、付けない（親に書く）
     assert "<!--" in r.images["m_attachments/一式.zip.md"].decode("utf-8")              # 入れ子の zip の目次には、表の直下に付く
+
+
+def test_元が_md_のときは_md_md_で書き_元のファイルを上書きしない(tmp_path):
+    import convert_cli
+    src = tmp_path / "メモ.md"
+    src.write_text("# 題\n\n* 一\n", encoding="utf-8")
+    assert convert_cli.default_stem(str(src)) == "メモ.md"
+    assert convert_cli.default_stem(str(tmp_path / "議事録.docx")) == "議事録"      # .md 以外は、これまでどおり
+    assert convert_cli.default_stem(str(tmp_path / "a.txt")) == "a"
+    r = convert(str(src), bullets=True)
+    out = convert_cli.write_result(r, str(src), str(tmp_path), force=True)           # 「上書きする」でも
+    assert os.path.basename(out) == "メモ.md.md"
+    assert src.read_text(encoding="utf-8") == "# 題\n\n* 一\n"                        # 元は、そのまま
+    # 安全策: 万一、出力が元と同じ名前になるときは、書かない
+    with pytest.raises(ConvertError):
+        convert_cli.write_result(r, str(src), str(tmp_path), force=True, stem="メモ")
+    assert src.read_text(encoding="utf-8") == "# 題\n\n* 一\n"
