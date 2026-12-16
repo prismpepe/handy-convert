@@ -1171,3 +1171,32 @@ def test_zip_元が_md_のときは_md_を足さない(tmp_path):
     assert "z_files/a.txt.md" in r.images and "z_files/a.md.txt.md" in r.images
     assert "[メモ.md](z_files/メモ.md)" in r.markdown
     assert r.images["z_files/メモ (2).md"] == "- 項目\n".encode("utf-8")      # 原本も置く設定のとき、変換結果と原本が、名前で衝突しない
+
+
+def test_zip_拡張子の無い文字のファイルは変換する(tmp_path):
+    lic = "MIT License\n\nCopyright (c) 2026\n".encode("utf-8")
+    sjis = "ライセンス表記です。".encode("cp932")
+    z = _zip_file(tmp_path, {"LICENSE": lic, "README": sjis, "bin": b"\x00\x01\x02binary", "空": b""})
+    r = convert(z, stem="z")
+    assert r.images["z_files/LICENSE.md"].decode("utf-8").startswith("MIT License")
+    assert "ライセンス表記です" in r.images["z_files/README.md"].decode("utf-8")
+    assert "z_files/bin" in r.images and "z_files/bin.md" not in r.images          # バイナリは、対象外のまま（原本を残す）
+    assert "z_files/空.md" not in r.images
+    assert "| LICENSE | テキスト | [LICENSE.md](z_files/LICENSE.md) |" in r.markdown
+
+
+def test_変換レポート_注意と失敗を残す(tmp_path):
+    import report
+    items = [{"path": "C:\\a\\一.docx", "name": "一.docx", "status": "ok", "out": "C:\\o\\一.md", "message": "", "warnings": ["表を推測しました"]},
+             {"path": "C:\\a\\二.pdf", "name": "二.pdf", "status": "ng", "out": "", "message": "文字がありません", "warnings": []},
+             {"path": "C:\\a\\三.txt", "name": "三.txt", "status": "ok", "out": "C:\\o\\三.md", "message": "", "warnings": []}]
+    p = report.write(str(tmp_path / "rep"), items, 1_800_000_000, 1_800_000_005, {"out_dir": "", "mail_attach_md": True})
+    md = open(p, encoding="utf-8").read()
+    assert "完了 2 件（うち注意あり 1 件）／ 失敗 1 件" in md and "メールの添付も Markdown にする" in md
+    assert "### 一.docx（完了）" in md and "注意: 表を推測しました" in md
+    assert "### 二.pdf（失敗）" in md and "理由: 文字がありません" in md
+    assert "### 三.txt" not in md                                      # 異常のないものは、一覧だけ
+    for k in range(35):                                                # 古いレポートは、30 件を残して消える
+        report.write(str(tmp_path / "rep"), items, 1_800_000_100 + k, 1_800_000_200 + k)
+    names = sorted(os.listdir(tmp_path / "rep"))
+    assert len(names) == 30 and os.path.basename(report.latest(str(tmp_path / "rep"))) == names[-1]

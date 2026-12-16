@@ -116,6 +116,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
     </fieldset>
     <div id="prog"><div id="progbar"></div></div>
     <div class="line"><button class="primary" id="btnGo" disabled>変換する</button><button id="btnStop" hidden>中止</button><span id="count" style="color:var(--muted);font-size:13px"></span></div>
+    <div class="line"><button id="btnReport" title="直近の変換の結果と、失敗・注意の内容を、一覧にしたレポートを開きます。画面の「注意」は、別の文書を選ぶ・アプリを閉じると見えなくなりますが、レポートには残ります">変換レポートを開く</button><button id="btnReports" title="これまでのレポート（新しい 30 件）が入っているフォルダーを開きます">過去のレポート</button></div>
   </div>
   <div id="right">
     <div id="welcome">
@@ -295,6 +296,8 @@ $('btnGo').onclick = async () => {
   setStatus(r.started + ' 件の変換を始めました。');
   startPolling();
 };
+$('btnReport').onclick = async () => { if (!(await api.open_report())) setStatus('変換レポートはまだありません（変換すると、できます）。', true); };
+$('btnReports').onclick = async () => { if (!(await api.open_reports_folder())) setStatus('変換レポートはまだありません（変換すると、できます）。', true); };
 $('btnStop').onclick = async () => { await api.cancel(); setStatus('中止しています（いま変換中の 1 件が終わったら止まります）…'); };
 
 function startPolling() {

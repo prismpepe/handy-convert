@@ -14,12 +14,14 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from ctypes import wintypes
 
 from handy_core import clipboard, dialogs, runtime
 
 import applog
 import convert_cli
+import report
 import winplace
 from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
@@ -42,6 +44,11 @@ KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Wo
 def resource_path(name):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
+
+
+def reports_dir():
+    """変換レポートの置き場所（設定フォルダーの下）。"""
+    return os.path.join(os.path.dirname(settings.path()), "reports")
 
 
 def _depth(v):
@@ -156,6 +163,23 @@ class Api:
     def log_info(self):
         return {"path": applog.path(), "on": applog.enabled()}
 
+    def open_report(self):
+        """直近の変換レポートを開く（無ければ、保存先にある最新のもの）。"""
+        p = getattr(self, "_last_report", None)
+        if not p or not os.path.isfile(p):
+            p = report.latest(reports_dir())
+        if p and os.path.isfile(p):
+            os.startfile(p)
+            return True
+        return False
+
+    def open_reports_folder(self):
+        d = reports_dir()
+        if os.path.isdir(d):
+            os.startfile(d)
+            return True
+        return False
+
     def open_log_folder(self):
         p = applog.path()
         if p and os.path.isdir(os.path.dirname(p)):
@@ -243,6 +267,7 @@ class Api:
                 self._items[i].update(status="wait", message="", out="", warnings=[], images=0, files=0, chars=0, ocr=False)
                 self._md.pop(i, None)
             self._cancel = False
+            self._started = time.time()
             self._thread = threading.Thread(target=self._work, args=(todo, opt), daemon=True)
             self._thread.start()
             applog.log("変換を開始: %d 件" % len(todo))
@@ -269,7 +294,14 @@ class Api:
             except Exception as e:      # 想定外でも、1 件の失敗で全体を止めない
                 applog.log("想定外の失敗: %s: %s" % (type(e).__name__, e))
                 self._set(i, status="ng", message="想定外のエラー: %s: %s" % (type(e).__name__, e))
-        applog.log("変換を終了")
+        try:
+            with self._lock:
+                snap = [dict(self._items[j]) for j in todo]
+            path = report.write(reports_dir(), snap, getattr(self, "_started", time.time()), time.time(), opt)
+            self._last_report = path
+            applog.log("変換を終了。レポート: %s" % (path or "書けませんでした"))
+        except Exception as e:           # レポートの失敗で、変換の結果を損なわない
+            applog.log("レポートの作成に失敗: %s: %s" % (type(e).__name__, e))
 
     def _convert_one(self, i, opt):
         src = self._items[i]["path"]

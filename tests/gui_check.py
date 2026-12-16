@@ -228,6 +228,13 @@ def run():
            os.path.isfile(os.path.join(out, '資料一式_files', '図面.dwg')), os.path.exists(os.path.join(out, '資料一式_files', 'setup.exe'))), (True, True, True, True, False))
     check('zip: 画面に「zip」と、取り出した件数が出る', (js("document.querySelector('#list .row').textContent.includes('zip')"),
           js("document.getElementById('outpath').textContent.includes('_files')")), (True, True))
+    import report as _report
+    import handy_convert as _hc
+    rp = _report.latest(_hc.reports_dir())
+    rmd = open(rp, encoding='utf-8').read() if rp else ''
+    check('変換レポート: 変換が終わるたびに、設定フォルダーの reports に残り、注意の内容が入る',
+          (bool(rp), '# 変換レポート' in rmd, '資料一式.zip' in rmd, '取り出していないファイルが 1 件' in rmd), (True, True, True, True))
+    check('変換レポート: 画面に、開くボタンと、過去のレポートのボタンがある', (js("!!document.getElementById('btnReport')"), js("!!document.getElementById('btnReports')")), (True, True))
     js("document.getElementById('status').textContent = ''; null")
     js("document.getElementById('mailAttachMd').checked = true; document.getElementById('mailAttachMd').dispatchEvent(new Event('change')); null")
     mail_run(True)

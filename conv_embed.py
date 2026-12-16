@@ -95,6 +95,26 @@ class Member:
     orig: str = None     # すでに原本を置いてあるときの、書き出す相対パス（メールの添付）
 
 
+def looks_text(data):
+    """拡張子の無いファイルが、文字だけのファイル（LICENSE・README など）か。先頭を見て、制御文字（NUL）が無く、
+    UTF-8（BOM つき可）か cp932 として読めれば、文字とみなす。空のファイルは、文字とみなさない。"""
+    head = data[:8192]
+    if not head.strip() or b"\0" in head:
+        return False
+    for enc in ("utf-8-sig", "cp932"):
+        try:
+            head.decode(enc) if len(data) <= 8192 else _decode_partial(head, enc)
+            return True
+        except UnicodeDecodeError:
+            continue
+    return False
+
+
+def _decode_partial(head, enc):
+    import codecs
+    codecs.getincrementaldecoder(enc)("strict").decode(head, final=False)      # 末尾が、文字の途中で切れていてもよい
+
+
 def _clean_path(name):
     """zip の中のパスを、安全な相対パスの部品に分ける。危険なら None。"""
     name = (name or "").replace("\\", "/")
@@ -192,6 +212,9 @@ def convert_members(members, folder, sink, result, options, nest, budget):
         out_dir = "/".join([folder] + parts[:-1])
         ext = posixpath.splitext(name)[1].lower()
         kind = "archive" if ext == ".zip" else kind_of(name)
+        sniffed = False
+        if kind is None and ext == "" and m.data is not None and looks_text(m.data):
+            kind, sniffed = "text", True               # LICENSE・README など、拡張子の無い文字のファイル
         row["label"] = _KIND_LABEL.get(kind) or (ext.lstrip(".").upper() if ext else "")
         if m.data is None:
             row["note"] = m.note or "取り出せません"
@@ -223,7 +246,7 @@ def convert_members(members, folder, sink, result, options, nest, budget):
             if kind == "archive":
                 _do_archive(m, name, out_dir, row, sink, result, options, nest, budget)
             else:
-                _do_document(m, name, out_dir, row, sink, result, options, nest, budget)
+                _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sniffed)
         except NeedsOcr:
             keep_original()
             row.update(state="ng", note="文字が無く、変換できません（OCR が必要です）")
@@ -261,7 +284,7 @@ def _sub_options(options, nest):
     return o
 
 
-def _do_document(m, name, out_dir, row, sink, result, options, nest, budget):
+def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sniffed=False):
     images = sink.images
     # 変換結果の名前は、元の名前に .md を足す（a.txt と a.docx が衝突しない）。元が Markdown のときは、足さない（.md.md を避ける）
     ext = posixpath.splitext(name)[1].lower()
@@ -272,7 +295,7 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget):
         uname = "%s (%d)" % (base, n)
     tmp = tempfile.mkdtemp(prefix="handy_embed_")
     try:
-        path = os.path.join(tmp, name)
+        path = os.path.join(tmp, name + (".txt" if sniffed else ""))     # 拡張子の無い文字のファイルは、.txt として読む
         with open(path, "wb") as f:
             f.write(m.data)
         opts = _sub_options(options, nest + 1)
