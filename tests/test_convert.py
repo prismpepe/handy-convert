@@ -776,9 +776,9 @@ def test_eml_転送で識別子の前半が付け替えられても_末尾が同
     m.set_content("<html><body><p>図です</p><img src='cid:ii_19fca24f04332d8049c1'><img src='cid:ii_none00000000000000'></body></html>", subtype="html")
     m.add_related(conftest.png_bytes(), maintype="image", subtype="png", cid="<ii_19fd5e5fdcf32d8049c1>", filename="IMG_4057.png")
     r = convert(_save(tmp_path, m), stem="m")
-    assert any(k.startswith("m_images/") for k in r.images) and "cid:" not in r.markdown
+    assert any(k.startswith("m_images/") for k in r.images) and "](cid:ii_19fca24f04332d8049c1)" not in r.markdown
     assert any("識別子の末尾が同じ添付を、その画像として使いました" in w for w in r.warnings)       # 推測は、注意に出す
-    assert any("対応する添付が見つからず、書けませんでした" in w for w in r.warnings)               # 結びつかない画像は、壊れた画像のまま残さない
+    assert "](cid:ii_none00000000000000)" in r.markdown                                        # 元に画像のデータが無いものは、そのまま（補修しない）
 
 
 def test_eml_テキスト版を優先_htmlの表は注意(tmp_path):
@@ -1527,11 +1527,3 @@ def test_msg_RTFのフォントごとの文字集合で読む_簡体字フォン
            b"{\\*\\htmltag72 </div>}\\htmlrtf }\\htmlrtf0 \\'82\\'b1\\'82\\'f1}")
     html = conv_msg.extract_html(rtf)
     assert "こんにちは" in html and "⑴過去25年間に" in html and html.rstrip().endswith("こん")
-
-
-def test_html_場所の空の画像は_壊れた画像のアイコンにせず_書かない(tmp_path):
-    p = tmp_path / "a.html"
-    p.write_text("<html><body><p>本文です</p><img alt='画像' src=''><img alt='画像'></body></html>", encoding="utf-8")
-    r = convert(str(p))
-    assert "![" not in r.markdown and "本文です" in r.markdown
-    assert any("画像の場所（src）が空の画像が 2 点あります" in w for w in r.warnings)

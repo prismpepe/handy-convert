@@ -220,7 +220,7 @@ def _render(m, sink, result, options):
 
     if use_html:
         soup = BeautifulSoup(m.html, "lxml")
-        remote = guessed = unresolved = 0
+        remote = guessed = 0
         imgs = soup.find_all("img")
         keys = [(i.get("src") or "").strip()[4:].strip("<>") for i in imgs if (i.get("src") or "").strip().lower().startswith("cid:")]
         spare = [c for c in cid_map if c not in set(keys)]          # どの画像からも、そのままでは指されていない添付（識別子が付け替えられたものの候補）
@@ -237,16 +237,11 @@ def _render(m, sink, result, options):
             if a is not None:
                 img["src"] = "data:%s;base64,%s" % (a.ctype or "image/png", base64.b64encode(a.data).decode("ascii"))
                 embedded.add(id(a))
-            elif key is not None:
-                unresolved += 1
-                img.decompose()
             elif re.match(r"^(https?:)?//", src, re.I):
                 remote += 1
                 img.decompose()
         if guessed:
             result.warnings.append("本文の画像 %d 点は、画像の識別子（Content-ID）が添付と一致しませんでした（転送で付け替えられたとき）。識別子の末尾が同じ添付を、その画像として使いました。" % guessed)
-        if unresolved:
-            result.warnings.append("本文の画像 %d 点は、対応する添付が見つからず、書けませんでした。" % unresolved)
         if remote:
             result.warnings.append("外部の画像 %d 点は、取りに行かず、書きませんでした（メールの開封を知らせる仕掛けに使われることがあるため）。" % remote)
         body = html_to_markdown(str(soup), sink, result, base_note=False)
