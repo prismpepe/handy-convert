@@ -436,7 +436,7 @@ def install_drop(window):
 
 
 def main():
-    if "--replace-job" in sys.argv[1:]:                  # 画面なし: 取り出したファイルの差し替えを反映する（Handy Search が呼ぶ）。--report FILE に結果（JSON）
+    if "--replace-job" in sys.argv[1:]:                  # 画面なし: 取り出したファイルの差し替えを反映する（Handy Index が呼ぶ）。--report FILE に結果（JSON）
         sys.exit(convert_cli.main(sys.argv[1:]))
     runtime.set_dpi_mode()
     import webview

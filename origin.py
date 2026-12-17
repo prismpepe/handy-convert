@@ -1,6 +1,6 @@
 """出典（どの文書から作った Markdown か）を、Markdown の先頭の HTML コメントに書く。
 
-Handy Search などが、元の文書へ戻るために読む。表示には出ない（Viewer / Editor は YAML の見出しを解釈しないため、コメントにした）。
+Handy Index などが、元の文書へ戻るために読む。表示には出ない（Viewer / Editor は YAML の見出しを解釈しないため、コメントにした）。
 複数行の「key: value」。値の「--」は、コメントを壊さないよう「- -」にする。
 キー: source（元の名前）/ path（元のフルパス。設定で省ける）/ container（入れ物。メール・zip の名前。入れ子は › でつなぐ）/
       type（種類）/ url（貼り付けの出典の URL。取れたときだけ）/ title（貼り付けの表題）/ converted（変換の日時）/ converter

@@ -1405,7 +1405,7 @@ def test_出典_貼り付けを保存するときだけ_クリップボードの
     assert "url" not in origin.parse(conv_paste.with_origin("本文\n", "", "text", "<p>x</p>"))   # 取れなければ書かない
 
 
-# ---------- 取り出したファイルの差し替えを反映する（refresh。差し替えを見つけるのは Handy Search）----------
+# ---------- 取り出したファイルの差し替えを反映する（refresh。差し替えを見つけるのは Handy Index）----------
 
 def _scan_mail(tmp_path, png):
     scan = tmp_path / "scan.pdf"

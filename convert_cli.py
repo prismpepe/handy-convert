@@ -50,7 +50,7 @@ def write_result(result, src, out_dir, force=False, stem=None):
 
 
 def run_replace(job_file, report=None):
-    """差し替えの反映（Handy Search が呼ぶ。画面は出さない）。job_file: [{"index_md", "old", "new"}] の JSON。結果は --report の JSON へ。"""
+    """差し替えの反映（Handy Index が呼ぶ。画面は出さない）。job_file: [{"index_md", "old", "new"}] の JSON。結果は --report の JSON へ。"""
     import json
     import refresh
     with open(job_file, encoding="utf-8") as f:
@@ -69,7 +69,7 @@ def run_replace(job_file, report=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="文書を Markdown に変換する（対応: %s）" % " ".join(SUPPORTED))
     ap.add_argument("files", nargs="*")
-    ap.add_argument("--replace-job", metavar="FILE", help="差し替えの反映（Handy Search が使う）: [{index_md, old, new}] の JSON。取り出したファイルを差し替えたものとして、Markdown と親の表を書き換える")
+    ap.add_argument("--replace-job", metavar="FILE", help="差し替えの反映（Handy Index が使う）: [{index_md, old, new}] の JSON。取り出したファイルを差し替えたものとして、Markdown と親の表を書き換える")
     ap.add_argument("--report", metavar="FILE", help="--replace-job の結果を、JSON で書き出す先")
     ap.add_argument("-o", "--out", help="出力フォルダ（省略すると、元のファイルと同じ場所）")
     ap.add_argument("--force", action="store_true", help="同名の出力を上書きする")
