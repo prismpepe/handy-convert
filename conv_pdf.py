@@ -13,7 +13,9 @@ import re
 import statistics
 from collections import Counter
 
-from pdfminer.high_level import extract_pages
+from pdfminer.converter import PDFPageAggregator
+from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from pdfminer.pdfpage import PDFPage
 from pdfminer.layout import LAParams, LTChar, LTCurve, LTLine, LTRect, LTTextContainer, LTTextLine
 
 from conv_text import md_table
@@ -577,12 +579,56 @@ def _page_md(lines, body, levels, leading):
     return text
 
 
+_dups = [0]
+
+
+class _DedupAggregator(PDFPageAggregator):
+    """同じ文字を、ほぼ同じ位置に重ねて描いたもの（疑似太字・影つき・二重描画）を、1 つにする。
+    重なったまま読むと、文字が交互に混ざって（「１１１１２２２２月度」）、行も段落も壊れるため。
+    同じ文字で、字の幅の 4 割より近い（縦も、字の高さの 4 割より近い）ものだけを重なりとみなす。
+    隣り合う同じ文字（「ああ」「１１」）は、字の幅だけ離れているので、残る。"""
+
+    def begin_page(self, page, ctm):
+        super().begin_page(page, ctm)
+        self._seen = {}
+
+    def render_char(self, matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate):
+        before = len(self.cur_item._objs)
+        adv = super().render_char(matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate)
+        objs = self.cur_item._objs
+        if len(objs) > before and isinstance(objs[-1], LTChar):
+            c = objs[-1]
+            t = c.get_text()
+            if t.strip() and c.width > 0 and c.height > 0:
+                lst = self._seen.setdefault(t, [])
+                for x0, y0, w, h in lst:
+                    if abs(c.x0 - x0) < 0.4 * min(w, c.width) and abs(c.y0 - y0) < 0.4 * min(h, c.height):
+                        objs.pop()
+                        _dups[0] += 1
+                        break
+                else:
+                    lst.append((c.x0, c.y0, c.width, c.height))
+        return adv
+
+
+def _extract_pages(path, laparams):
+    """pdfminer の extract_pages と同じ。重ね打ちの文字だけ、読み込みの時点で除く。"""
+    with open(path, "rb") as fp:
+        rm = PDFResourceManager()
+        dev = _DedupAggregator(rm, laparams=laparams)
+        interp = PDFPageInterpreter(rm, dev)
+        for page in PDFPage.get_pages(fp):
+            interp.process_page(page)
+            yield dev.get_result()
+
+
 def convert(path, kind, sink, result, **options):
     _radicals[0] = 0
+    _dups[0] = 0
     result.tables = result.table_merged = result.guess_tables = 0
     laparams = LAParams(detect_vertical=True, boxes_flow=0.5)
     pages, segs, heights = [], [], []
-    for page in extract_pages(path, laparams=laparams):
+    for page in _extract_pages(path, laparams):
         pages.append(_lines_of(page))
         segs.append(_segments(page))
         heights.append(float(page.height) or 1.0)
@@ -603,6 +649,8 @@ def convert(path, kind, sink, result, **options):
         shown = "、".join(str(n) for n in empty[:15]) + (" ほか" if len(empty) > 15 else "")
         result.warnings.append("文字のないページがあります（%s ページ）。画像だけのページは、OCR が必要です。" % shown)
 
+    if _dups[0]:
+        result.warnings.append("同じ位置に重ねて描かれた文字 %d 字を、1 つにしました（疑似太字・影つきの文字。重ねたままだと、文字が混ざるため）。" % _dups[0])
     if _radicals[0]:
         result.warnings.append("康熙部首（見た目は漢字で、別の文字コード）%d 字を、同じ形の通常の漢字に直しました。" % _radicals[0])
     # 文字の有無の判定は、表に置き換える前の行で済ませた（文字がすべて表の中の PDF を、画像だけと誤らないため）

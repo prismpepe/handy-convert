@@ -1257,3 +1257,31 @@ def test_元が_md_のときは_md_md_で書き_元のファイルを上書き�
     with pytest.raises(ConvertError):
         convert_cli.write_result(r, str(src), str(tmp_path), force=True, stem="メモ")
     assert src.read_text(encoding="utf-8") == "# 題\n\n* 一\n"
+
+
+def _make_fake_bold_pdf(path, offsets):
+    """同じ行を、少しずつずらして何度も描く（疑似太字・影つき）PDF。"""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.pdfgen import canvas
+    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
+    c = canvas.Canvas(path, pagesize=A4)
+    for dx, dy in offsets:
+        c.setFont("HeiseiKakuGo-W5", 14)
+        c.drawString(60 + dx, 780 + dy, "１２月度理事会報告")
+        c.setFont("HeiseiKakuGo-W5", 11)
+        c.drawString(60 + dx, 740 + dy, "あああ 11月分の報告です。")
+    c.save()
+
+
+def test_PDFの重ね打ちの文字は_1つにし_文字が混ざらない(tmp_path):
+    path = str(tmp_path / "bold.pdf")
+    _make_fake_bold_pdf(path, [(0, 0), (0.3, 0), (0, 0.3), (0.3, 0.3)])
+    r = convert(path, notes=False)
+    assert "１２月度理事会報告" in r.markdown and "あああ 11月分の報告です。" in r.markdown     # 同じ字が並ぶ「あああ」「11」は、残る
+    assert r.markdown.count("理事会報告") == 1
+    assert any("重ねて描かれた文字" in w for w in r.warnings)
+    path2 = str(tmp_path / "plain.pdf")
+    _make_fake_bold_pdf(path2, [(0, 0)])
+    assert not any("重ねて" in w for w in convert(path2).warnings)                          # 重ねていなければ、何も言わない
