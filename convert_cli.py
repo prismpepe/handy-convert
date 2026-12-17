@@ -46,12 +46,45 @@ def write_result(result, src, out_dir, force=False, stem=None):
             f.write(data)
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(result.markdown)
+    try:
+        import refresh
+        refresh.write_manifests(out_dir, list(result.images), md_path)      # 取り出したフォルダーの管理ファイル（あとの差し替えの反映のため）
+    except OSError:
+        pass
     return md_path
+
+
+def run_refresh(folders, report=None):
+    """差し替えの反映（Handy Search などが呼ぶ。画面は出さない）。結果は、標準出力と、--report のファイル（JSON）へ。"""
+    import json
+    import refresh
+    out = {"folders": []}
+    failed = 0
+    for fo in folders:
+        try:
+            r = refresh.refresh_folder(fo)
+        except Exception as e:                       # 1 つの失敗で止めない
+            failed += 1
+            r = {"applied": [], "undecided": [], "error": "%s: %s" % (type(e).__name__, e)}
+        r["folder"] = fo
+        out["folders"].append(r)
+        for a in r["applied"]:
+            print("反映しました: %s（%s）%s" % (a["name"], "変換" if a["state"] == "ok" else "変換できず", a["note"]))
+        for u in r["undecided"]:
+            print("決められません: %s" % u)
+        if r.get("error"):
+            print("失敗: %s: %s" % (fo, r["error"]), file=sys.stderr)
+    if report:
+        with open(report, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False)
+    return 1 if failed else 0
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="文書を Markdown に変換する（対応: %s）" % " ".join(SUPPORTED))
-    ap.add_argument("files", nargs="+")
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--refresh", metavar="FOLDER", action="append", help="取り出したフォルダー（…_attachments / …_files）の差し替えを、Markdown と親の一覧に反映する")
+    ap.add_argument("--report", metavar="FILE", help="--refresh の結果を、JSON で書き出す先")
     ap.add_argument("-o", "--out", help="出力フォルダ（省略すると、元のファイルと同じ場所）")
     ap.add_argument("--force", action="store_true", help="同名の出力を上書きする")
     ap.add_argument("--main-only", action="store_true", help="HTML は main / article の本文だけにする")
@@ -65,6 +98,10 @@ def main(argv=None):
     ap.add_argument("--no-source-path", action="store_true", help="出典に、元のフルパスを書かない（ファイル名は書く）")
     ap.add_argument("--no-notes", action="store_true", help="注意（変換で欠けたもの・推測したもの）を、Markdown の末尾にコメントで残さない（既定は残す）")
     args = ap.parse_args(argv)
+    if args.refresh:
+        return run_refresh(args.refresh, args.report)
+    if not args.files:
+        ap.error("変換するファイルを指定してください")
     failed = 0
     for src in args.files:
         try:

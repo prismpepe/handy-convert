@@ -436,6 +436,8 @@ def install_drop(window):
 
 
 def main():
+    if "--refresh" in sys.argv[1:]:                  # 画面なし: 取り出したフォルダーの差し替えを反映する（Handy Search が呼ぶ）。--report FILE に結果（JSON）
+        sys.exit(convert_cli.main(sys.argv[1:]))
     runtime.set_dpi_mode()
     import webview
     geo = settings.load().get("window") or {}
