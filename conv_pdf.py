@@ -576,9 +576,11 @@ def _leading(pages):
 def _right_edge(lines):
     """そのページの本文の右端。長い行（25 字以上。折り返された行）の右端の、上位の値。長い行が少ないページは None。"""
     xs = sorted(l.x1 for l in lines if l.md is None and len(l.text) >= 25)
-    if len(xs) < 3:
-        return None
-    return xs[int(len(xs) * 0.85)]
+    if len(xs) >= 3:
+        return xs[int(len(xs) * 0.85)]
+    # 長い行がない（項目の短い行ばかりの）ページは、いちばん右まで届く行を基準にする。折り返された段落は、ほぼ無いとみなす
+    allx = [l.x1 for l in lines if l.md is None]
+    return max(allx) if len(allx) >= 3 else None
 
 
 def _same_paragraph(prev, ln, leading, right=None):
@@ -634,7 +636,8 @@ def _page_md(lines, body, levels, leading):
     for item in out:
         if text:
             listy = lambda t: t.startswith("- ") or bool(_NUMBERED.match(t))
-            if listy(item) and listy(text.rsplit("\n", 1)[-1]):
+            last = text.rsplit("\n", 1)[-1]
+            if listy(item) and listy(last) and item.startswith("- ") == last.startswith("- "):
                 # 続く項目は、空行を挟まない。ただし、Markdown では、行末の改行 1 つは空白になる（プレビューで 1 行につながる）ので、
                 # 「①」「（１）」「３．」のような項目の前には、行末に空白 2 つ（強制改行）を付けて、PDF の行のまま見えるようにする。Markdown の箇条書き（「- 」「1. 」）は、そのままでよい
                 text += "\n" if (item.startswith("- ") or re.match(r"\d+[.)] ", item)) else "  \n"
