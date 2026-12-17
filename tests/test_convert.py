@@ -1494,3 +1494,13 @@ def test_差し替え_行が見つからなければ_何も壊さず知らせる
     before = open(md, encoding="utf-8").read()
     res = refresh.apply_one(md, "メール_attachments/無い.pdf", "メール_attachments/無い.pdf")
     assert res["state"] == "ng" and open(md, encoding="utf-8").read() == before
+
+
+def test_msg_RTFの中に符号化できないバイトがあっても_日本語は化けない():
+    import conv_msg
+    rtf = (b"{\\rtf1\\ansi\\ansicpg932\\fromhtml1 {\\fonttbl{\\f0 MS PGothic;}}\\uc1\\pard\\plain "
+           b"{\\*\\htmltag64 <p>}\\htmlrtf {\\htmlrtf0 \\'88\\'a4\\'90\\'7b\\'82\\'b3\\'82\\'f1 "
+           b"{\\*\\htmltag84 <span style='font-family:Wingdings'>}\\htmlrtf {\\htmlrtf0 \\'e0"
+           b"{\\*\\htmltag92 </span>}\\htmlrtf }\\htmlrtf0 \\'82\\'b1\\'82\\'f1\\'82\\'c9\\'82\\'bf\\'82\\'cd}")
+    html = conv_msg.extract_html(rtf)
+    assert "愛須さん" in html and "こんにちは" in html                  # 1 か所の変換できないバイトで、全体が cp1252 で読まれない

@@ -228,8 +228,10 @@ def extract_html(rtf):
     def flush():
         if buf:
             try:
-                out.append(bytes(buf).decode(enc or "cp1252"))
-            except (LookupError, UnicodeDecodeError):
+                # 1 か所でも変換できないバイト（Wingdings の記号など）があっても、全体を別の符号化で読み直さない（日本語が、すべて化ける）。
+                # その 1 バイトだけを「�」にして、あとは、指定の符号化のまま読む
+                out.append(bytes(buf).decode(enc or "cp1252", errors="replace"))
+            except LookupError:
                 out.append(bytes(buf).decode("cp1252", errors="replace"))
             buf.clear()
 
