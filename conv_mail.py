@@ -127,6 +127,14 @@ def _is_textual_body(part):
     return part.get_content_disposition() != "attachment" and not part.get_filename()
 
 
+def _common_tail(x, y):
+    """2 つの文字列の、末尾から数えた、同じ文字の長さ。"""
+    n = 0
+    while n < min(len(x), len(y)) and x[-1 - n].lower() == y[-1 - n].lower():
+        n += 1
+    return n
+
+
 class _Att:
     """添付（または本文中の画像）1 件。data が None のものは、取り出せない（note に理由）。"""
 
@@ -212,17 +220,33 @@ def _render(m, sink, result, options):
 
     if use_html:
         soup = BeautifulSoup(m.html, "lxml")
-        remote = 0
-        for img in soup.find_all("img"):
+        remote = guessed = unresolved = 0
+        imgs = soup.find_all("img")
+        keys = [(i.get("src") or "").strip()[4:].strip("<>") for i in imgs if (i.get("src") or "").strip().lower().startswith("cid:")]
+        spare = [c for c in cid_map if c not in set(keys)]          # どの画像からも、そのままでは指されていない添付（識別子が付け替えられたものの候補）
+        for img in imgs:
             src = (img.get("src") or "").strip()
             key = src[4:].strip("<>") if src.lower().startswith("cid:") else None
-            if key is not None and key in cid_map:
-                a = cid_map[key]
+            a = cid_map.get(key) if key is not None else None
+            if key is not None and a is None:
+                near = [c for c in spare if _common_tail(c, key) >= 8]       # 転送で識別子の前半が付け替えられても、末尾は同じことがある
+                if len(near) == 1:
+                    a = cid_map[near[0]]
+                    spare.remove(near[0])
+                    guessed += 1
+            if a is not None:
                 img["src"] = "data:%s;base64,%s" % (a.ctype or "image/png", base64.b64encode(a.data).decode("ascii"))
                 embedded.add(id(a))
+            elif key is not None:
+                unresolved += 1
+                img.decompose()
             elif re.match(r"^(https?:)?//", src, re.I):
                 remote += 1
                 img.decompose()
+        if guessed:
+            result.warnings.append("本文の画像 %d 点は、画像の識別子（Content-ID）が添付と一致しませんでした（転送で付け替えられたとき）。識別子の末尾が同じ添付を、その画像として使いました。" % guessed)
+        if unresolved:
+            result.warnings.append("本文の画像 %d 点は、対応する添付が見つからず、書けませんでした。" % unresolved)
         if remote:
             result.warnings.append("外部の画像 %d 点は、取りに行かず、書きませんでした（メールの開封を知らせる仕掛けに使われることがあるため）。" % remote)
         body = html_to_markdown(str(soup), sink, result, base_note=False)
