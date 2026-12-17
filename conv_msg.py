@@ -214,6 +214,34 @@ def decompress_rtf(data):
 _SKIP_GROUPS = (b"fonttbl", b"colortbl", b"stylesheet", b"info", b"listtable", b"listoverridetable", b"revtbl",
                 b"rsidtbl", b"latentstyles", b"filetbl", b"generator", b"themedata", b"colorschememapping", b"datastore")
 _WORD = re.compile(rb"\\([a-zA-Z]+)(-?\d+)? ?")
+# RTF のフォントの文字集合（\fcharset）→ コードページ。フォントごとに、文字の符号化が違うことがある
+# （例: 簡体字の Simsun で書かれた引用は GBK。メール全体の \ansicpg932 で読むと、半角カナと漢字の混ざった文字に化ける）
+_CHARSET_CP = {128: 932, 129: 949, 134: 936, 136: 950, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256,
+               186: 1257, 204: 1251, 222: 874, 238: 1250}
+
+
+def _font_encodings(rtf):
+    """{フォント番号: 符号化の名前}。文字集合が ANSI（0）や記号のフォントは、載せない（文書の \ansicpg で読む）。"""
+    i = rtf.find(b"\\fonttbl")
+    if i < 0:
+        return {}
+    depth, j, end = 0, i, len(rtf)
+    while j < end:                                   # \fonttbl の入った { } の終わりまで
+        c = rtf[j:j + 1]
+        if c == b"{":
+            depth += 1
+        elif c == b"}":
+            if depth <= 0:
+                end = j
+                break
+            depth -= 1
+        j += 1
+    out = {}
+    for m in re.finditer(rb"\\f(\d+)[^{};]*?\\fcharset(\d+)", rtf[i:end]):
+        cp = _CHARSET_CP.get(int(m.group(2)))
+        if cp:
+            out[int(m.group(1))] = _codepage_name(cp)
+    return out
 
 
 def extract_html(rtf):
@@ -223,6 +251,8 @@ def extract_html(rtf):
         return None
     m = re.search(rb"\\ansicpg(\d+)", rtf[:4096])
     enc = _codepage_name(int(m.group(1))) if m else "cp1252"
+    fonts = _font_encodings(rtf)
+    fenc = None                                      # いまのフォントの符号化（None なら文書の符号化）
     out, buf = [], bytearray()          # buf: 続いている ANSI のバイト（複数バイトの文字を壊さないよう、まとめて読む）
 
     def flush():
@@ -230,7 +260,7 @@ def extract_html(rtf):
             try:
                 # 1 か所でも変換できないバイト（Wingdings の記号など）があっても、全体を別の符号化で読み直さない（日本語が、すべて化ける）。
                 # その 1 バイトだけを「�」にして、あとは、指定の符号化のまま読む
-                out.append(bytes(buf).decode(enc or "cp1252", errors="replace"))
+                out.append(bytes(buf).decode(fenc or enc or "cp1252", errors="replace"))
             except LookupError:
                 out.append(bytes(buf).decode("cp1252", errors="replace"))
             buf.clear()
@@ -241,7 +271,7 @@ def extract_html(rtf):
         c = rtf[i:i + 1]
         allowed = not skip and (intag or not htmlrtf)
         if c == b"{":
-            stack.append((htmlrtf, skip, intag, uc)); i += 1
+            stack.append((htmlrtf, skip, intag, uc, fenc)); i += 1
             g = re.match(rb"\\\*\\([a-zA-Z]+)", rtf[i:i + 40])
             if g:
                 if g.group(1).startswith(b"htmltag"):
@@ -254,7 +284,9 @@ def extract_html(rtf):
                     skip = True
         elif c == b"}":
             if stack:
-                htmlrtf, skip, intag, uc = stack.pop()
+                if stack[-1][4] != fenc:
+                    flush()
+                htmlrtf, skip, intag, uc, fenc = stack.pop()
             i += 1
         elif c == b"\\":
             nxt = rtf[i + 1:i + 2]
@@ -272,7 +304,12 @@ def extract_html(rtf):
                 w = _WORD.match(rtf, i)
                 word, num = w.group(1), w.group(2)
                 i = w.end()
-                if word == b"htmlrtf":
+                if word == b"f" and num is not None:
+                    new = fonts.get(int(num))
+                    if new != fenc:
+                        flush()
+                        fenc = new
+                elif word == b"htmlrtf":
                     htmlrtf = num != b"0"
                 elif word == b"uc":
                     uc = int(num or 1)

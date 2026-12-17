@@ -1504,3 +1504,16 @@ def test_msg_RTFの中に符号化できないバイトがあっても_日本語
            b"{\\*\\htmltag92 </span>}\\htmlrtf }\\htmlrtf0 \\'82\\'b1\\'82\\'f1\\'82\\'c9\\'82\\'bf\\'82\\'cd}")
     html = conv_msg.extract_html(rtf)
     assert "愛須さん" in html and "こんにちは" in html                  # 1 か所の変換できないバイトで、全体が cp1252 で読まれない
+
+
+def test_msg_RTFのフォントごとの文字集合で読む_簡体字フォントの引用はGBK():
+    import conv_msg
+    gbk = "⑴過去25年間に".encode("gbk")
+    esc = b"".join(b"\\'%02x" % c for c in gbk)
+    rtf = (b"{\\rtf1\\ansi\\ansicpg932\\fromhtml1 {\\fonttbl{\\f0\\fswiss\\fcharset128 MS PGothic;}"
+           b"{\\f6\\fswiss\\fcharset134 Simsun;}}\\uc1\\pard\\plain\\f0 "
+           b"{\\*\\htmltag64 <div>}\\htmlrtf {\\htmlrtf0 \\'82\\'b1\\'82\\'f1\\'82\\'c9\\'82\\'bf\\'82\\'cd"
+           b"{\\*\\htmltag64 <div>}\\htmlrtf {\\htmlrtf0 \\htmlrtf{\\f6\\htmlrtf0 " + esc + b"\\htmlrtf\\f0}\\htmlrtf0 "
+           b"{\\*\\htmltag72 </div>}\\htmlrtf }\\htmlrtf0 \\'82\\'b1\\'82\\'f1}")
+    html = conv_msg.extract_html(rtf)
+    assert "こんにちは" in html and "⑴過去25年間に" in html and html.rstrip().endswith("こん")
