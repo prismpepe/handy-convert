@@ -721,7 +721,7 @@ def test_eml_添付を取り出さない選択(tmp_path):
     m = _mail(); m.set_content("本文")
     m.add_attachment(b"x", maintype="application", subtype="pdf", filename="a.pdf")
     r = convert(_save(tmp_path, m), attachments=False)
-    assert r.images == {} and "a.pdf（1 B。取り出していません）" in r.markdown
+    assert r.images == {} and "| a.pdf | 1 B | 取り出していません |" in r.markdown
     assert any("設定により取り出していません" in w for w in r.warnings)
 
 
@@ -731,7 +731,7 @@ def test_eml_実行できる形式は取り出さない(tmp_path):
     m.add_attachment(b"x", maintype="application", subtype="pdf", filename="ok.pdf")
     r = convert(_save(tmp_path, m), stem="m")
     assert list(r.images) == ["m_attachments/ok.pdf"]
-    assert "請求書.pdf.exe（2 B。危険な形式のため取り出していません）" in r.markdown
+    assert "| 請求書.pdf.exe | 2 B | 危険な形式のため取り出していません |" in r.markdown
     assert any("実行できる形式" in w and "請求書.pdf.exe" in w for w in r.warnings)
 
 
@@ -1234,8 +1234,8 @@ def test_メール_注意は添付の一覧の直下にコメントで残る(tmp
     m.add_attachment("* 一\n* 二\n".encode("utf-8"), maintype="text", subtype="markdown", filename="メモ.md")
     r = convert(_save(tmp_path, m), stem="m", mail_attach_md=True, bullets=True)
     head = r.markdown.split("\n---\n")[0]
-    assert "（注意 1 件: 変換の対象外の形式のファイルが 1 件あります）" in head            # zip の行に、何の注意かが出る
-    assert "（Markdown にしていません: 変換の対象外の形式です）" in head
+    assert "注意 1 件（変換の対象外の形式のファイルが 1 件あります）" in head            # zip の行に、何の注意かが出る
+    assert "Markdown にしていません: 変換の対象外の形式です" in head
     assert head.rstrip().endswith("-->") and head.index("添付ファイル（3 件）") < head.index("<!--")   # ヘッダーの、添付の一覧の直下
     assert "箇条書きの記号" in head.split("<!--")[1]                                          # 添付 .md の注意も、親のコメントに入る
     assert "<!--" not in r.images["m_attachments/メモ.md.md"].decode("utf-8")           # 添付の変換結果の末尾には、付けない（親に書く）

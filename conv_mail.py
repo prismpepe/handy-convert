@@ -3,7 +3,7 @@
 出力の形:
     # 件名
     - **差出人**: …  - **宛先**: …  - **Cc**: …  - **日時**: …
-    - **添付ファイル（N 件）**: 取り出した原本へのリンク
+    - **添付ファイル（N 件）**: 取り出した原本へのリンクの表（Markdown にしたときは、その列と、注意の見出しも）
     ---
     本文
 
@@ -302,21 +302,24 @@ def _render(m, sink, result, options):
         if value:
             lines.append("- **%s**: %s" % (label, value))
     if items:
+        from conv_embed import _cell
+        with_md = bool(md_of)                         # 添付を Markdown にしたときだけ、「Markdown」の列を付ける
         lines.append("- **添付ファイル（%d 件）**:" % len(items))
+        lines += ["", "| 添付ファイル | サイズ |" + (" Markdown |" if with_md else "") + " 状態 |",
+                  "| --- | --- |" + (" --- |" if with_md else "") + " --- |"]
         for k, (name, size, rel, note) in enumerate(items):
-            if rel:
-                line = "  - [%s](%s)（%s）" % (name, md_link(rel), _size(size))
-            else:
-                line = "  - %s（%s。%s）" % (name, _size(size), note) if size else "  - %s（%s）" % (name, note)
+            first = "[%s](%s)" % (_cell(name), md_link(rel)) if rel else _cell(name)
+            status = [] if rel else [note]
+            md_cell = ""
             row = md_of.get(k)
             if row:
                 if row["md"]:
-                    line += "　→ Markdown: [%s](%s)" % (row["md"].rpartition("/")[2], md_link(row["md"]))
+                    md_cell = "[%s](%s)" % (_cell(row["md"].rpartition("/")[2]), md_link(row["md"]))
                     if row["nwarn"]:
-                        line += "（注意 %d 件%s）" % (row["nwarn"], ": " + row["head"] if row.get("head") else "")
+                        status.append("注意 %d 件%s" % (row["nwarn"], "（%s）" % row["head"] if row.get("head") else ""))
                 elif row["note"]:
-                    line += "　（Markdown にしていません: %s）" % row["note"]
-            lines.append(line)
+                    status.append("Markdown にしていません: %s" % row["note"])
+            lines.append("| %s | %s |%s %s |" % (first, _size(size) if size else "", (" %s |" % md_cell) if with_md else "", _cell("、".join(x for x in status if x))))
     if result.warnings and options.get("notes", True) is not False and not options.get("_nested"):
         from converter import notes_comment
         lines += ["", notes_comment(result.warnings).rstrip("\n")]      # 添付の一覧の直下に、注意の全文（コメント。表示されず、検索の対象にもしない）
