@@ -24,7 +24,7 @@ import winplace
 from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
 APP_NAME = "Handy Convert"
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
@@ -234,7 +234,8 @@ class Api:
                    "mail_attach_md": bool((options or {}).get("mail_attach_md")),
                    "archive_depth": _depth((options or {}).get("archive_depth")),
                    "archive_originals": bool((options or {}).get("archive_originals")),
-                   "notes": (options or {}).get("notes") is not False}
+                   "notes": (options or {}).get("notes") is not False,
+                   "source_path": (options or {}).get("source_path") is not False}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
@@ -282,7 +283,8 @@ class Api:
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
         try:
             r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"],
-                        mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"], notes=opt["notes"])
+                        mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"], notes=opt["notes"],
+                        source_info=True, source_path=opt["source_path"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
@@ -304,8 +306,9 @@ class Api:
             return {"running": self._running(), "done": done, "total": len(self._items),
                     "items": [dict(it) for it in self._items]}
 
-    def save_pasted(self, markdown, filename=""):
-        """貼り付けから整えた Markdown を、名前を付けて保存する。"""
+    def save_pasted(self, markdown, filename="", title="", used="", html=""):
+        """貼り付けから整えた Markdown を、名前を付けて保存する。ファイルの先頭には、出典（クリップボード・日時・種類。取れれば URL・表題）を、コメントで書く。
+        画面の出力・コピーには、出典を付けない（ほかの文書へ貼るとき、邪魔になるため）。"""
         import conv_paste
         import time
         if not str(markdown or "").strip():
@@ -319,7 +322,7 @@ class Api:
         if not path:
             return {"cancel": True}
         try:
-            path = conv_paste.save_markdown(path, str(markdown))
+            path = conv_paste.save_markdown(path, conv_paste.with_origin(str(markdown), str(title or ""), str(used or ""), str(html or "")))
         except OSError as e:
             return {"error": "保存できませんでした: %s" % e}
         applog.log("貼り付けを保存: %s" % path)

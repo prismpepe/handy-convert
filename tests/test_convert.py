@@ -1339,3 +1339,67 @@ def test_PDFの_短い項目ばかりのページでも_行を分け_箇条書�
     assert "１．管理員報告、大京アステージ報告 ２．" not in md                            # 1 行につながらない
     assert "報告\n\n３．その他" in md                                                  # 箇条書きの直後の番号は、空行で分ける（箇条書きの続きにしない）
     assert "３．その他\n\n- 駐車場車両規格の件" in md or "３．その他  \n- 駐車場車両規格の件" in md or "３．その他\n- 駐車場車両規格の件" in md
+
+
+# ---------------- 出典（Markdown の先頭の HTML コメント）----------------
+
+def test_出典_単独のファイルは_名前_フルパス_種類_日時を先頭のコメントに書く(tmp_path):
+    import origin
+    f = tmp_path / "見積--書.txt"
+    f.write_text("本文\n", encoding="utf-8")
+    md = convert(str(f), source_info=True).markdown
+    assert md.startswith("<!-- Handy Convert 出典\n") and md.index("-->") < md.index("本文")
+    o = origin.parse(md)
+    assert o["source"] == "見積- -書.txt" and o["path"] == str(f.resolve()).replace("--", "- -") and o["type"] == "テキスト" and "converted" in o   # -- は、コメントを壊すので - - にする
+    assert "container" not in o
+    o2 = origin.parse(convert(str(f), source_info=True, source_path=False).markdown)
+    assert "path" not in o2 and o2["source"]                                   # パスを書かない設定
+    assert "<!--" not in convert(str(f)).markdown                              # 指定しなければ、付けない（ライブラリの既定）
+
+
+def test_出典_zipの中_入れ子_は_入れ物の名前を_で_つなぐ(tmp_path):
+    import origin
+    inner = _zip_bytes({"奥/メモ.txt": b"x"})
+    outer = tmp_path / "資料.zip"
+    outer.write_bytes(_zip_bytes({"会計/表.txt": b"a", "内.zip": inner}))
+    r = convert(str(outer), source_info=True)
+    top = origin.parse(r.markdown)
+    assert top["source"] == "資料.zip" and top["type"] == "zip" and "container" not in top
+    a = origin.parse(r.images["資料_files/会計/表.txt.md"].decode("utf-8"))
+    assert a["source"] == "会計/表.txt" and a["container"] == "資料.zip" and a["path"] == str(outer.resolve())
+    z = origin.parse(r.images["資料_files/内.zip.md"].decode("utf-8"))
+    assert z["source"] == "内.zip" and z["container"] == "資料.zip" and z["type"] == "zip"
+    d = origin.parse(r.images["資料_files/内.zip_files/奥/メモ.txt.md"].decode("utf-8"))
+    assert d["source"] == "奥/メモ.txt" and d["container"] == "資料.zip › 内.zip" and d["path"] == str(outer.resolve())
+
+
+def test_出典_メールの添付は_メールの名前を入れ物にする(tmp_path):
+    import origin
+    m = _mail(); m.set_content("本文")
+    m.add_attachment("* 一\n".encode("utf-8"), maintype="text", subtype="markdown", filename="メモ.md")
+    path = _save(tmp_path, m, "見積依頼.eml")
+    r = convert(path, source_info=True, mail_attach_md=True)
+    top = origin.parse(r.markdown)
+    assert top["source"] == "見積依頼.eml" and top["type"] == "メール"
+    a = origin.parse(r.images["見積依頼_attachments/メモ.md.md"].decode("utf-8"))
+    assert a["source"] == "メモ.md" and a["container"] == "見積依頼.eml" and a["path"].endswith("見積依頼.eml")
+    assert "<!--" in r.markdown and r.markdown.index("出典") < r.markdown.index("# ")       # 出典は、いちばん先頭
+
+
+def test_出典_注意のコメントは_出典の後ろ_最初の見出しの直後(tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text("# 題\n\n* 一\n", encoding="utf-8")
+    md = convert(str(f), source_info=True, bullets=True).markdown
+    assert md.index("Handy Convert 出典") < md.index("# 題") < md.index("変換の注意")
+
+
+def test_出典_貼り付けを保存するときだけ_クリップボードの出典を付ける(tmp_path):
+    import conv_paste, origin
+    r, used = conv_paste.paste_to_markdown("点検\n* 一\n", "", "auto", bullets=True)
+    assert "<!--" not in r.markdown                                            # 画面・コピーには付けない
+    html = "Version:0.9\r\nSourceURL:https://example.com/a--b\r\n<html>"
+    md = conv_paste.with_origin(r.markdown, "共用部の点検", used, html)
+    o = origin.parse(md)
+    assert o["source"] == "クリップボード" and o["type"] == "テキスト" and o["title"] == "共用部の点検" and o["url"] == "https://example.com/a- -b"
+    assert conv_paste.with_origin(md, "x", used) == md                          # 付いていれば、重ねない
+    assert "url" not in origin.parse(conv_paste.with_origin("本文\n", "", "text", "<p>x</p>"))   # 取れなければ書かない

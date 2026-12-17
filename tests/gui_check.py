@@ -174,6 +174,11 @@ def run():
     check('上書き＋本文だけ: 件数は増えず、nav が消える',
           (len([f for f in os.listdir(out) if f.endswith('.md')]), 'メニュー' in open(os.path.join(out, 'a.md'), encoding='utf-8').read()), (5, False))
 
+    head = open(os.path.join(out, 'a.md'), encoding='utf-8').read()[:400]
+    check('出典: 変換した Markdown の先頭に、出典（元の名前・フルパス・種類）のコメントがある',
+          (head.startswith('<!-- Handy Convert 出典'), 'source: a.html' in head, 'path: ' in head, 'type: HTML' in head), (True, True, True, True))
+    check('出典: 「元のフルパスを書かない」は、既定ではオフ', js("document.getElementById('srcNoPath').checked"), False)
+
     # ---- 元が .md: 元と同じ場所に「上書きする」でも、元は壊さず「名前.md.md」に書く ----
     same = os.path.join(work, 'same'); os.makedirs(same, exist_ok=True)
     orig_md = os.path.join(same, 'メモ.md'); open(orig_md, 'w', encoding='utf-8', newline='').write('# 題\n\n* 一\n')
@@ -319,7 +324,7 @@ def run():
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
     time.sleep(.6)
-    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.3.1')"),
+    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.4.0')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
     # ---- ログのオン・オフ（「このアプリについて」の中）----
     def ask(expr):

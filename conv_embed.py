@@ -314,6 +314,8 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sni
         opts = _sub_options(options, nest + 1)
         opts["_budget"] = budget
         opts["_nested"] = True                 # 注意は、親の目次・添付の一覧の直下に書く（子の末尾には付けない）
+        import origin
+        opts["_origin"] = origin.for_member(options, m.path)      # 出典: 元の名前（zip の中のパス）・入れ物・いちばん外側のファイル
         r = convert(path, stem=uname, **opts)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -334,9 +336,12 @@ def _do_archive(m, name, out_dir, row, sink, result, options, nest, budget):
         result.warnings.append("「%s」: %s" % (m.path, w))
     idx = _put(images, "%s/%s.md" % (out_dir, name), b"")
     child_folder = idx[:-3] + "_files"
-    rows = convert_members(members, child_folder, sink, result, options, nest + 1, budget)
-    images[idx] = build_index("%s" % name, rows, posixpath.dirname(idx), ["元のファイル: %s（%s、ファイル %d 件）" % (name, human_size(len(m.data)), len(members))],
-                              result.warnings[start:], options.get("notes", True) is not False).encode("utf-8")
+    import origin
+    head = origin.build(**dict(origin.for_member(options, m.path, "zip"))) + "\n" if options.get("source_info") else ""    # この zip の目次の出典
+    sub = dict(options, _chain=list(options.get("_chain") or []) + [name])                                    # 中身の入れ物の名前に、この zip を足す
+    rows = convert_members(members, child_folder, sink, result, sub, nest + 1, budget)
+    images[idx] = (head + build_index("%s" % name, rows, posixpath.dirname(idx), ["元のファイル: %s（%s、ファイル %d 件）" % (name, human_size(len(m.data)), len(members))],
+                              result.warnings[start:], options.get("notes", True) is not False)).encode("utf-8")
     row["md"] = idx
     row["state"] = "ok"
     row["note"] = _summary(rows)

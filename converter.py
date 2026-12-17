@@ -94,6 +94,8 @@ _KINDS = {
 # 旧 Office 形式。LibreOffice で新形式へ変換してから読む（conv_legacy）
 _LEGACY = (".doc", ".xls", ".ppt")
 
+_KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint",
+               "pdf": "PDF", "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト", "archive": "zip"}
 SUPPORTED = sorted(list(_KINDS) + list(_LEGACY))
 
 
@@ -140,13 +142,17 @@ def _convert_legacy(path, stem, options):
     ext = os.path.splitext(path)[1].lower()
     modern, work = conv_legacy.to_modern(path, ext)
     try:
-        result = convert(modern, stem=stem, **dict(options, notes=False))      # 注意のコメントは、旧形式の注意を足してから付ける
+        result = convert(modern, stem=stem, **dict(options, notes=False, source_info=False))      # 注意のコメントは、旧形式の注意を足してから付ける。出典は、最後に付ける
     finally:
         shutil.rmtree(work, ignore_errors=True)
     result.warnings.insert(0, "旧形式（%s）のため、LibreOffice で .%s に変換してから読みました。"
                            "変換で書式が変わっている可能性があります。"
                            % (ext, conv_legacy.TARGETS[ext]))
     finalize_notes(result, options)
+    if options.get("source_info"):
+        import origin
+        o = options["_origin"]
+        result.markdown = origin.build(**o) + "\n" + result.markdown
     return result
 
 
@@ -161,8 +167,14 @@ def convert(path, **options):
     # 出力の名前（画像のフォルダー名にも使う）。同名の出力を避けて別名にするとき、呼び出し側が指定する
     _name = os.path.basename(path)
     stem = options.pop("stem", None) or (_name if os.path.splitext(_name)[1].lower() == ".md" else os.path.splitext(_name)[0])   # convert_cli.default_stem と同じ規則
+    import origin
+    org = options.get("_origin") or origin.for_file(path, options, None)
+    org = dict(org, type=org.get("type") or _KIND_LABEL.get(kind) or os.path.splitext(path)[1].lstrip(".").upper())
+    if kind in ("mail", "archive"):        # 中身の出典に、この入れ物の名前を足す（最上位なら、これが先頭）
+        options = dict(options, _chain=list(options.get("_chain") or []) + [_name])
+        options.setdefault("_toppath", os.path.abspath(path))
     if kind == "legacy":
-        return _convert_legacy(path, stem, options)
+        return _convert_legacy(path, stem, dict(options, _origin=org))
     sink = ImageSink(stem)
     result = Result()
     try:
@@ -194,4 +206,6 @@ def convert(path, **options):
     result.images.update(sink.images)
     result.markdown = result.markdown.rstrip() + "\n"
     finalize_notes(result, options, kind)
+    if options.get("source_info"):
+        result.markdown = origin.build(**org) + "\n" + result.markdown
     return result

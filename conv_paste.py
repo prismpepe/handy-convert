@@ -68,6 +68,17 @@ def paste_to_markdown(text="", html="", mode="auto", bullets=True, title=""):
     return result, use
 
 
+def with_origin(markdown, title="", used="", html=""):
+    """ファイルに保存する Markdown の先頭に、出典のコメントを付ける。元のファイルが無いので、「クリップボード」と日時・種類を書く。
+    HTML に出典の URL（Windows のクリップボード形式の SourceURL）が付いていれば、それも書く。"""
+    import origin
+    if markdown.lstrip().startswith("<!-- " + origin.HEADER):
+        return markdown                    # すでに付いている（保存を繰り返したとき）
+    m = re.search(r"SourceURL:\s*(\S+)", html or "")
+    kind = {"text": "テキスト", "html": "HTML"}.get(used, "貼り付け")
+    return origin.build("クリップボード", type=kind, url=m.group(1) if m else None, title=" ".join((title or "").split()) or None) + "\n" + markdown
+
+
 def save_markdown(path, markdown):
     """整えた Markdown をファイルに書く（UTF-8・BOM なし）。拡張子が無ければ .md を付ける。書いたパスを返す。"""
     import os
