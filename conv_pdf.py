@@ -634,7 +634,12 @@ def _page_md(lines, body, levels, leading):
     for item in out:
         if text:
             listy = lambda t: t.startswith("- ") or bool(_NUMBERED.match(t))
-            text += ("\n" if listy(item) and listy(text.rsplit("\n", 1)[-1]) else "\n\n")
+            if listy(item) and listy(text.rsplit("\n", 1)[-1]):
+                # 続く項目は、空行を挟まない。ただし、Markdown では、行末の改行 1 つは空白になる（プレビューで 1 行につながる）ので、
+                # 「①」「（１）」「３．」のような項目の前には、行末に空白 2 つ（強制改行）を付けて、PDF の行のまま見えるようにする。Markdown の箇条書き（「- 」「1. 」）は、そのままでよい
+                text += "\n" if (item.startswith("- ") or re.match(r"\d+[.)] ", item)) else "  \n"
+            else:
+                text += "\n\n"
         text += item
     return text
 

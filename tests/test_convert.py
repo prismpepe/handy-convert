@@ -1317,3 +1317,10 @@ def test_PDFで_右端よりかなり手前で終わる行は_そこで段落を
     md = convert(path, notes=False).markdown
     assert "ここで段落が終わります。\n\n（２）修繕・事故関係\n\n特にございませんでした。" in md
     assert (long1 * 2) in md.replace("\n", "")                                     # 折り返された行は、つながる
+
+
+def test_PDFの_項目が続く行は_強制改行で_プレビューでも行のまま見える(tmp_path):
+    path = str(tmp_path / "items.pdf")
+    make_pdf(path, [[(11, 780, "①植栽維持管理　11月10日"), (11, 766, "②駐車場保守点検　11月11日"), (11, 752, "③排水管清掃　11月24日")]])
+    md = convert(path, notes=False).markdown
+    assert "①植栽維持管理　11月10日  \n②駐車場保守点検　11月11日  \n③排水管清掃　11月24日" in md      # 行末の空白 2 つ＝強制改行
