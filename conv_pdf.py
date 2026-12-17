@@ -82,6 +82,55 @@ def _lines_of(page):
 
 
 
+_reordered = [0]
+
+
+def _reorder(lines, page_width):
+    """（重ね打ちのあるページだけで呼ぶ）PDF の中の描かれた順が、読む順とかけ離れている 1 段組のページだけ、上から下・左から右に並べ直す。
+    OCR で文字を重ねた PDF などは、「以上」が先頭に来たり、番号（「３」）と項目名（「．各種工事…」）が別の行になる。
+    段組のページ（同じ高さに、大きく離れた 2 つの行がある）と、順が合っているページは、触らない。"""
+    if len(lines) < 3 or page_width <= 0:
+        return lines
+    ymid = lambda l: l.y0           # 行の下端（字の底）。重なった文字などで、行の高さが伸びていても、同じ行は同じ値になる
+    # 順が合っているか: 次の行が、前の行よりかなり上にある（＝ページの上へ戻る）箇所の数
+    jumps = sum(1 for a, b in zip(lines, lines[1:]) if ymid(b) - ymid(a) > 2 * max(a.size, b.size, 1))
+    if jumps < 2:
+        return lines
+    # 1 段組か: 同じ高さにある 2 つの行の間が、ページの幅の 2 割より離れていない
+    for i, a in enumerate(lines):
+        for b in lines[i + 1:]:
+            if abs(ymid(a) - ymid(b)) < 0.5 * max(a.size, b.size, 1):
+                left, right = (a, b) if a.x0 <= b.x0 else (b, a)
+                if right.x0 - left.x1 > 0.2 * page_width:
+                    return lines
+    rows, cur = [], []
+    for l in sorted(lines, key=lambda l: -ymid(l)):
+        if cur and ymid(cur[0]) - ymid(l) > 0.5 * max(l.size, cur[0].size, 1):
+            rows.append(cur)
+            cur = []
+        cur.append(l)
+    if cur:
+        rows.append(cur)
+    out = []
+    for row in rows:
+        row.sort(key=lambda l: l.x0)
+        merged = row[0]
+        for l in row[1:]:
+            gap = l.x0 - merged.x1
+            if gap < 2 * max(merged.size, l.size, 1):                  # 同じ行の断片（番号と項目名など）は、1 行にする
+                sep = " " if gap > 0.5 * max(merged.size, l.size, 1) else ""
+                joined = _Line(merged.text + sep + l.text, max(merged.size, l.size), merged.x0, min(merged.y0, l.y0), max(merged.y1, l.y1),
+                               merged.box, x1=max(merged.x1, l.x1))
+                joined.chars = merged.chars + l.chars
+                merged = joined
+            else:
+                out.append(merged)
+                merged = l
+        out.append(merged)
+    _reordered[0] += 1
+    return out
+
+
 # ---------------- 罫線のある表 ----------------
 
 _THIN = 2.5      # この太さ（pt）以下の四角は、罫線とみなす（デジタル作成の PDF は罫線を細い四角で描く）
@@ -591,6 +640,7 @@ class _DedupAggregator(PDFPageAggregator):
     def begin_page(self, page, ctm):
         super().begin_page(page, ctm)
         self._seen = {}
+        self._page_dups = 0
 
     def render_char(self, matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate):
         before = len(self.cur_item._objs)
@@ -605,6 +655,7 @@ class _DedupAggregator(PDFPageAggregator):
                     if abs(c.x0 - x0) < 0.4 * min(w, c.width) and abs(c.y0 - y0) < 0.4 * min(h, c.height):
                         objs.pop()
                         _dups[0] += 1
+                        self._page_dups += 1
                         break
                 else:
                     lst.append((c.x0, c.y0, c.width, c.height))
@@ -619,17 +670,21 @@ def _extract_pages(path, laparams):
         interp = PDFPageInterpreter(rm, dev)
         for page in PDFPage.get_pages(fp):
             interp.process_page(page)
-            yield dev.get_result()
+            res = dev.get_result()
+            res.overlaid = dev._page_dups          # このページで 1 つにした重ね打ちの文字数
+            yield res
 
 
 def convert(path, kind, sink, result, **options):
     _radicals[0] = 0
     _dups[0] = 0
+    _reordered[0] = 0
     result.tables = result.table_merged = result.guess_tables = 0
     laparams = LAParams(detect_vertical=True, boxes_flow=0.5)
     pages, segs, heights = [], [], []
     for page in _extract_pages(path, laparams):
-        pages.append(_lines_of(page))
+        lines = _lines_of(page)
+        pages.append(_reorder(lines, float(page.width)) if getattr(page, "overlaid", 0) else lines)   # 重ね打ちのあるページ（OCR で文字を重ねた PDF）だけ
         segs.append(_segments(page))
         heights.append(float(page.height) or 1.0)
     if not pages:
@@ -651,6 +706,8 @@ def convert(path, kind, sink, result, **options):
 
     if _dups[0]:
         result.warnings.append("同じ位置に重ねて描かれた文字 %d 字を、1 つにしました（疑似太字・影つきの文字。重ねたままだと、文字が混ざるため）。" % _dups[0])
+    if _reordered[0]:
+        result.warnings.append("文字の並び順が、読む順とかけ離れたページ %d 枚を、上から下・左から右の順に並べ直しました。順序が合っているか、元の PDF と見比べてください。" % _reordered[0])
     if _radicals[0]:
         result.warnings.append("康熙部首（見た目は漢字で、別の文字コード）%d 字を、同じ形の通常の漢字に直しました。" % _radicals[0])
     # 文字の有無の判定は、表に置き換える前の行で済ませた（文字がすべて表の中の PDF を、画像だけと誤らないため）
