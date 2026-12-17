@@ -573,16 +573,27 @@ def _leading(pages):
     return gaps[len(gaps) // 2]
 
 
-def _same_paragraph(prev, ln, leading):
+def _right_edge(lines):
+    """そのページの本文の右端。長い行（25 字以上。折り返された行）の右端の、上位の値。長い行が少ないページは None。"""
+    xs = sorted(l.x1 for l in lines if l.md is None and len(l.text) >= 25)
+    if len(xs) < 3:
+        return None
+    return xs[int(len(xs) * 0.85)]
+
+
+def _same_paragraph(prev, ln, leading, right=None):
     """直前の行の続きか。すきまが典型的な行間より大きく開けば、新しい段落。
     PDF の「箱」は 1 行ずつに割れていることが多いので、箱の区切りは当てにしない。"""
     if not _continues(prev, ln):
         return False
+    if right is not None and prev.x1 < right - 6 * max(prev.size, 1):
+        return False                      # 前の行が、右端よりかなり手前で終わっている＝そこで段落（項目）が終わっている
     return (prev.y0 - ln.y1) <= max(leading, 0) + ln.size * 0.35
 
 
 def _page_md(lines, body, levels, leading):
     out = []
+    right = _right_edge(lines)
     para = ""
     prev = None
 
@@ -611,7 +622,7 @@ def _page_md(lines, body, levels, leading):
         elif _NUMBERED.match(ln.text):
             flush()
             para = ln.text
-        elif _same_paragraph(prev, ln, leading):
+        elif _same_paragraph(prev, ln, leading, right):
             para = _join(para, ln.text)
         else:
             flush()
