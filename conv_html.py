@@ -50,9 +50,13 @@ def html_to_markdown(html, sink, result, *, main_only=False, base_note=True):
 
 
 def _images(root, sink, result):
-    remote = 0
+    remote = empty = 0
     for img in root.find_all("img"):
-        src = img.get("src") or ""
+        src = (img.get("src") or "").strip()
+        if not src:                                       # リンク先のない画像（落ちた画像など）。壊れた画像のアイコンになるので、書かない
+            empty += 1
+            img.decompose()
+            continue
         m = _DATA_URI.match(src)
         if m:
             try:
@@ -63,6 +67,8 @@ def _images(root, sink, result):
             remote += 1
         if not (img.get("alt") or "").strip():
             img["alt"] = "画像"
+    if empty:
+        result.warnings.append("画像の場所（src）が空の画像が %d 点あります（元のメールやページで、画像が落ちているものです）。書きませんでした。" % empty)
     if remote:
         result.warnings.append("外部の画像 %d 点は、URL のまま書きました（元のページが消えると表示されません）。" % remote)
 

@@ -1527,3 +1527,11 @@ def test_msg_RTFのフォントごとの文字集合で読む_簡体字フォン
            b"{\\*\\htmltag72 </div>}\\htmlrtf }\\htmlrtf0 \\'82\\'b1\\'82\\'f1}")
     html = conv_msg.extract_html(rtf)
     assert "こんにちは" in html and "⑴過去25年間に" in html and html.rstrip().endswith("こん")
+
+
+def test_html_場所の空の画像は_壊れた画像のアイコンにせず_書かない(tmp_path):
+    p = tmp_path / "a.html"
+    p.write_text("<html><body><p>本文です</p><img alt='画像' src=''><img alt='画像'></body></html>", encoding="utf-8")
+    r = convert(str(p))
+    assert "![" not in r.markdown and "本文です" in r.markdown
+    assert any("画像の場所（src）が空の画像が 2 点あります" in w for w in r.warnings)
