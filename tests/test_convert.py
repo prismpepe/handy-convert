@@ -1405,9 +1405,9 @@ def test_出典_貼り付けを保存するときだけ_クリップボードの
     assert "url" not in origin.parse(conv_paste.with_origin("本文\n", "", "text", "<p>x</p>"))   # 取れなければ書かない
 
 
-# ---------- 取り出したフォルダーの差し替えを反映する（refresh）----------
+# ---------- 取り出したファイルの差し替えを反映する（refresh。差し替えを見つけるのは Handy Search）----------
 
-def _scan_mail(tmp_path, png, same_name_twice=False):
+def _scan_mail(tmp_path, png):
     scan = tmp_path / "scan.pdf"
     make_pdf(str(scan), [[]], image=png)
     m = _mail(); m.set_content("契約書を送ります。")
@@ -1424,55 +1424,41 @@ def _write_out(tmp_path, src, stem="メール"):
     return out, md
 
 
+def test_差し替え_管理ファイルは作らない(tmp_path, png):
+    out, md = _write_out(tmp_path, _scan_mail(tmp_path, png))
+    assert not [p for p in out.rglob("*") if p.name.startswith(".handy")]
+
+
 def test_差し替え_メールの添付を差し替えるとMarkdownと親の表と注意が更新される(tmp_path, png):
     import refresh
     out, md = _write_out(tmp_path, _scan_mail(tmp_path, png))
     folder = out / "メール_attachments"
-    assert (folder / refresh.MANIFEST).exists()
     text = open(md, encoding="utf-8").read()
     assert "OCR が必要" in text and not (folder / "契約書.pdf.md").exists()
-    assert refresh.detect(str(folder)) == {"pairs": [], "undecided": []}                      # 何もしていなければ、差し替えは無い
-    # 操作者が、OCR 済みの PDF（ここでは文字のある PDF）に、同じ名前で差し替える
-    make_pdf(str(folder / "契約書.pdf"), [[(20, 780, "業務委託契約書"), (11, 740, "第1条 目的を定める。")]])
-    d = refresh.detect(str(folder))
-    assert d["pairs"] == [("契約書.pdf", "契約書.pdf")]
-    res = refresh.refresh_folder(str(folder))
-    assert res["applied"][0]["state"] == "ok" and not res["undecided"]
+    make_pdf(str(folder / "契約書.pdf"), [[(20, 780, "業務委託契約書"), (11, 740, "第1条 目的を定める。")]])      # 操作者が、OCR 済みの PDF に差し替える
+    res = refresh.apply_one(md, "メール_attachments/契約書.pdf", "メール_attachments/契約書.pdf")
+    assert res["state"] == "ok"
     assert "業務委託契約書" in (folder / "契約書.pdf.md").read_text(encoding="utf-8")
     text = open(md, encoding="utf-8").read()
-    assert "[契約書.pdf.md]" in text and "OCR が必要" not in text and "Markdown にしていません" not in text.split("見積書.docx")[0]
-    assert "[見積書.docx.md]" in text                                                         # 別の添付の行は、そのまま
+    assert "[契約書.pdf.md]" in text and "OCR が必要" not in text and "[見積書.docx.md]" in text      # 別の添付の行は、そのまま
     from origin import parse
     o = parse((folder / "契約書.pdf.md").read_text(encoding="utf-8"))
     assert o["source"] == "契約書.pdf" and o["container"] == "メール.eml" and o["type"] == "PDF"      # 出典は、親のメールを指す
-    assert refresh.detect(str(folder)) == {"pairs": [], "undecided": []}                      # 反映後は、差し替えとして数えない
-    assert refresh.refresh_folder(str(folder))["applied"] == []
 
 
-def test_差し替え_名前と拡張子が変わっても_決まる場合だけ対応づける(tmp_path, png):
+def test_差し替え_名前と拡張子が変わった場合も_指定されれば反映する(tmp_path, png):
     import refresh
     out, md = _write_out(tmp_path, _scan_mail(tmp_path, png))
     folder = out / "メール_attachments"
     os.remove(folder / "契約書.pdf")
     make_pdf(str(folder / "契約書_ocr.pdf"), [[(11, 740, "改名した OCR 結果の本文")]])
-    d = refresh.detect(str(folder))
-    assert d["pairs"] == [("契約書.pdf", "契約書_ocr.pdf")]                                   # 無くなったもの 1 つ・新しいもの 1 つ
-    refresh.refresh_folder(str(folder))
+    refresh.apply_one(md, "メール_attachments/契約書.pdf", "メール_attachments/契約書_ocr.pdf")
     text = open(md, encoding="utf-8").read()
     assert "契約書_ocr.pdf" in text and "契約書.pdf)" not in text and (folder / "契約書_ocr.pdf.md").exists()
-    # 決められない場合は、何もしない
-    out2 = tmp_path / "o2"
-    import convert_cli
-    r = convert(_scan_mail(tmp_path, png), stem="b", mail_attach_md=True)
-    convert_cli.write_result(r, "x", str(out2), stem="b")
-    f2 = out2 / "b_attachments"
-    os.remove(f2 / "契約書.pdf"); os.remove(f2 / "見積書.docx")
-    make_pdf(str(f2 / "甲.pdf"), [[(11, 700, "甲")]]); make_pdf(str(f2 / "乙.pdf"), [[(11, 700, "乙")]])
-    d2 = refresh.detect(str(f2))
-    assert d2["pairs"] == [] and len(d2["undecided"]) == 4
+    assert "改名した OCR 結果の本文" in (folder / "契約書_ocr.pdf.md").read_text(encoding="utf-8")
 
 
-def test_差し替え_同じ表題のメール_別フォルダーは影響しない(tmp_path, png):
+def test_差し替え_同じ表題のメール_指定した親だけが変わる(tmp_path, png):
     import refresh, convert_cli
     src = _scan_mail(tmp_path, png)
     out = tmp_path / "out"
@@ -1480,8 +1466,7 @@ def test_差し替え_同じ表題のメール_別フォルダーは影響しな
         r = convert(src, stem=stem, mail_attach_md=True, source_info=True)
         convert_cli.write_result(r, src, str(out), stem=stem)
     make_pdf(str(out / "メール (1)_attachments" / "契約書.pdf"), [[(11, 740, "改訂版の本文")]])
-    assert refresh.detect(str(out / "メール_attachments"))["pairs"] == []
-    refresh.refresh_folder(str(out / "メール (1)_attachments"))
+    refresh.apply_one(str(out / "メール (1).md"), "メール (1)_attachments/契約書.pdf", "メール (1)_attachments/契約書.pdf")
     assert "OCR が必要" in (out / "メール.md").read_text(encoding="utf-8")                   # 通番なしのほうは、変わらない
     assert "OCR が必要" not in (out / "メール (1).md").read_text(encoding="utf-8")
 
@@ -1494,12 +1479,18 @@ def test_差し替え_zipの目次と数え直し(tmp_path, png):
     out = tmp_path / "out"
     r = convert(z, stem="z", source_info=True)
     md = convert_cli.write_result(r, z, str(out), stem="z")
-    text = open(md, encoding="utf-8").read()
-    assert "変換できなかった 1 件" in text
-    folder = out / "z_files"
-    make_pdf(str(folder / "資料" / "スキャン.pdf"), [[(11, 740, "OCR 済みの本文です")]])
-    res = refresh.refresh_folder(str(folder))
-    assert res["applied"][0]["state"] == "ok"
+    assert "変換できなかった 1 件" in open(md, encoding="utf-8").read()
+    make_pdf(str(out / "z_files" / "資料" / "スキャン.pdf"), [[(11, 740, "OCR 済みの本文です")]])
+    res = refresh.apply_one(md, "z_files/資料/スキャン.pdf", "z_files/資料/スキャン.pdf")
+    assert res["state"] == "ok"
     text = open(md, encoding="utf-8").read()
     assert "変換: 2 件 ／ 変換できなかった 0 件" in text and "原本:" not in text.split("## 内容")[1]
-    assert "OCR 済みの本文です" in (folder / "資料" / "スキャン.pdf.md").read_text(encoding="utf-8")
+    assert "OCR 済みの本文です" in (out / "z_files" / "資料" / "スキャン.pdf.md").read_text(encoding="utf-8")
+
+
+def test_差し替え_行が見つからなければ_何も壊さず知らせる(tmp_path, png):
+    import refresh
+    out, md = _write_out(tmp_path, _scan_mail(tmp_path, png))
+    before = open(md, encoding="utf-8").read()
+    res = refresh.apply_one(md, "メール_attachments/無い.pdf", "メール_attachments/無い.pdf")
+    assert res["state"] == "ng" and open(md, encoding="utf-8").read() == before
