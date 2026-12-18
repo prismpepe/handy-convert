@@ -5,3 +5,4 @@ dist/
 *.log
 .pytest_cache/
 CLAUDE.md
+hc_build.py

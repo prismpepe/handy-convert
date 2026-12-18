@@ -327,6 +327,7 @@ def run():
     time.sleep(.6)
     check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.5.0')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
+    check('このアプリについて: ビルドの日付が出る', js("/ビルド: (開発中|\\d{4}-\\d{2}-\\d{2})/.test(document.getElementById('aboutTitle').textContent)"), True)
     # ---- ログのオン・オフ（「このアプリについて」の中）----
     def ask(expr):
         """Promise を返す API を呼んで、結果を取る（evaluate_js は Promise を待たない）。"""

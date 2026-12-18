@@ -325,7 +325,8 @@ $('btnReveal').onclick = async () => { if (items[sel] && !(await api.reveal(item
 
 $('btnAbout').onclick = async () => {
   const info = await api.get_info(), log = await api.log_info();
-  $('aboutTitle').textContent = info.name + ' v' + info.version;
+  $('aboutTitle').textContent = info.name + ' v' + info.version + ' ';
+  const bd = document.createElement('span'); bd.style.cssText = 'font-weight:400;font-size:13px;color:var(--muted)'; bd.textContent = '（ビルド: ' + info.build + '）'; $('aboutTitle').appendChild(bd);
   $('logOn').checked = !!log.on;
   $('aboutLog').textContent = (log.path || '') + '（文書の中身・貼り付けた内容は書きません）';
   $('notices').textContent = await api.get_notices();

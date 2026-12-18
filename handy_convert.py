@@ -25,6 +25,10 @@ from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
 APP_NAME = "Handy Convert"
 APP_VERSION = "0.5.0"
+try:
+    from hc_build import BUILD_DATE          # build.cmd が、ビルドのときに書く
+except ImportError:
+    BUILD_DATE = "開発中"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
@@ -125,7 +129,7 @@ class Api:
 
     # ----- 基本 -----
     def get_info(self):
-        return {"name": APP_NAME, "version": APP_VERSION, "repo": REPO_URL, "kinds": SUPPORTED}
+        return {"name": APP_NAME, "version": APP_VERSION, "build": BUILD_DATE, "repo": REPO_URL, "kinds": SUPPORTED}
 
     def get_notices(self):
         try:
