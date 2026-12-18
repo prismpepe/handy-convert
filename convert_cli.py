@@ -15,7 +15,9 @@ from converter import ConvertError, convert, SUPPORTED
 def default_stem(src):
     """出力の名前（.md を付ける前）。元が .md のときだけ、名前ごと使う（メモ.md → メモ.md.md）。
     そうしないと、元と同じ場所に書くとき、元のファイルと同じ名前になるため。"""
-    name = os.path.basename(src)
+    name = os.path.basename(os.path.normpath(src))
+    if os.path.isdir(src):
+        return name                          # フォルダーは、名前の「.」以降を拡張子として落とさない（v1.2 など）
     return name if os.path.splitext(name)[1].lower() == ".md" else os.path.splitext(name)[0]
 
 
@@ -69,6 +71,7 @@ def run_replace(job_file, report=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="文書を Markdown に変換する（対応: %s）" % " ".join(SUPPORTED))
     ap.add_argument("files", nargs="*")
+    ap.add_argument("--each", action="store_true", help="フォルダーを指定したとき、中のファイルを 1 つずつ変換する（既定は、フォルダーごとの目次つきで、階層を保って変換する）")
     ap.add_argument("--replace-job", metavar="FILE", help="差し替えの反映（Handy Index が使う）: [{index_md, old, new}] の JSON。取り出したファイルを差し替えたものとして、Markdown と親の表を書き換える")
     ap.add_argument("--report", metavar="FILE", help="--replace-job の結果を、JSON で書き出す先")
     ap.add_argument("-o", "--out", help="出力フォルダ（省略すると、元のファイルと同じ場所）")
@@ -89,7 +92,11 @@ def main(argv=None):
     if not args.files:
         ap.error("変換するファイルを指定してください")
     failed = 0
-    for src in args.files:
+    srcs = args.files
+    if args.each:
+        from handy_convert import expand_paths
+        srcs = expand_paths(args.files)["files"]
+    for src in srcs:
         try:
             r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments, mail_html=not args.mail_text,
                         mail_attach_md=args.attach_md, archive_depth=args.depth, archive_originals=args.keep_originals, notes=not args.no_notes,

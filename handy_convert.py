@@ -24,7 +24,7 @@ import winplace
 from converter import ConvertError, NeedsOcr, SUPPORTED, convert, kind_of
 
 APP_NAME = "Handy Convert"
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
@@ -177,17 +177,30 @@ class Api:
     def pick_files(self):
         return self.add_paths(pick_documents(None))
 
+    def pick_input_folder(self):
+        """変換するフォルダーを選ぶ（保存先を選ぶ pick_folder とは別）。"""
+        return {"path": dialogs.pick_folder(None) or ""}
+
     def pick_folder(self):
         return {"path": dialogs.pick_folder(None) or ""}
 
-    def add_paths(self, paths):
+    def add_paths(self, paths, folder_mode=None):
         """ファイル・フォルダーを一覧へ足す。実行中は足さない。足したものと、取り込めなかったものを返す。"""
         with self._lock:
             if self._running():
                 return {"error": "変換中は、ファイルを足せません。"}
-            found = expand_paths([str(p) for p in (paths or [])])
+            mode = folder_mode if folder_mode in ("index", "each") else (settings.load().get("prefs", {}).get("folder_mode") or "index")
+            paths = [str(p) for p in (paths or [])]
+            dirs = [p for p in paths if mode == "index" and os.path.isdir(p)]          # フォルダーは、1 つの項目（zip と同じ。目次つきで、階層を保って変換する）
+            found = expand_paths([p for p in paths if p not in dirs])
             have = {os.path.normcase(os.path.abspath(i["path"])) for i in self._items}
             added = 0
+            for p in dirs:
+                if os.path.normcase(os.path.abspath(p)) in have:
+                    continue
+                self._items.append({"path": os.path.normpath(p), "name": os.path.basename(os.path.normpath(p)), "kind": "フォルダー",
+                                    "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0, "chars": 0, "ocr": False})
+                added += 1
             for p in found["files"]:
                 if os.path.normcase(os.path.abspath(p)) in have:
                     continue

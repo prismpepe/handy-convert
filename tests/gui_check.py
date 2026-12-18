@@ -106,6 +106,7 @@ def run():
     check('対応形式が、画面に出ている', js("document.getElementById('kinds').textContent.includes('.pdf')"), True)
 
     # ---- ドロップ（フォルダーごと）。対応外は取り込まず、知らせる ----
+    js("document.getElementById('folderMode').value = 'each'; null")       # 「中のファイルを 1 つずつ」の設定で（フォルダーを目次つきで変換する動きは、gui_check_folder.py）
     js("handleDrop(%s); null" % _json.dumps([src]))
     time.sleep(.8)
     names = js("Array.from(document.querySelectorAll('#list .row .nm')).map(e => e.textContent)")
@@ -324,7 +325,7 @@ def run():
     # ---- このアプリについて ----
     js("document.getElementById('btnAbout').click(); null")
     time.sleep(.6)
-    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.4.0')"),
+    check('このアプリについて: バージョンとライセンスの一覧', (js("document.getElementById('aboutTitle').textContent.includes('v0.5.0')"),
           js("document.getElementById('notices').textContent.length > 50")), (True, True))
     # ---- ログのオン・オフ（「このアプリについて」の中）----
     def ask(expr):

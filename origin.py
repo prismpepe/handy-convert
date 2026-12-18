@@ -3,6 +3,7 @@
 Handy Index などが、元の文書へ戻るために読む。表示には出ない（Viewer / Editor は YAML の見出しを解釈しないため、コメントにした）。
 複数行の「key: value」。値の「--」は、コメントを壊さないよう「- -」にする。
 キー: source（元の名前）/ path（元のフルパス。設定で省ける）/ container（入れ物。メール・zip の名前。入れ子は › でつなぐ）/
+      via（フォルダーの変換で、フォルダーの中にあった文書・目次のとき「フォルダー」。原本は、元の場所にある）/
       type（種類）/ url（貼り付けの出典の URL。取れたときだけ）/ title（貼り付けの表題）/ converted（変換の日時）/ converter
 """
 import os
@@ -16,8 +17,8 @@ def _val(v):
     return " ".join(str(v).split()).replace("--", "- -")
 
 
-def build(source, path=None, container=None, type=None, url=None, title=None):
-    rows = [("source", source), ("path", path), ("container", container), ("type", type), ("url", url), ("title", title),
+def build(source, path=None, container=None, type=None, url=None, title=None, via=None):
+    rows = [("source", source), ("path", path), ("container", container), ("via", via), ("type", type), ("url", url), ("title", title),
             ("converted", time.strftime("%Y-%m-%dT%H:%M:%S")), ("converter", "Handy Convert")]
     body = "\n".join("%s: %s" % (k, _val(v)) for k, v in rows if v)
     return "<!-- %s\n%s\n-->\n" % (HEADER, body)

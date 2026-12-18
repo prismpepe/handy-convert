@@ -95,7 +95,7 @@ _KINDS = {
 _LEGACY = (".doc", ".xls", ".ppt")
 
 _KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint",
-               "pdf": "PDF", "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト", "archive": "zip"}
+               "pdf": "PDF", "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト", "archive": "zip", "folder": "フォルダー"}
 SUPPORTED = sorted(list(_KINDS) + list(_LEGACY))
 
 
@@ -115,7 +115,7 @@ def finalize_notes(result, options, kind=None):
     """注意があれば、その全文を、先頭（最初の見出しの直後。見出しがなければ、ファイルの最初）に、コメントとして付ける
     （options["notes"] が偽なら付けない。既定は付ける）。末尾だと、長い文書で気付かれないため。
     メールと zip は、自分で、添付の一覧・目次の表の直下に入れる。zip・添付の中の文書は、親の側に書く。"""
-    if kind in ("mail", "archive") or options.get("_nested"):
+    if kind in ("mail", "archive", "folder") or options.get("_nested"):
         return
     if result.warnings and options.get("notes", True) is not False:
         result.markdown = insert_after_title(result.markdown, notes_comment(result.warnings))
@@ -158,19 +158,23 @@ def _convert_legacy(path, stem, options):
 
 def convert(path, **options):
     """ファイルを Markdown に変換する。対応外・壊れたファイルは ConvertError。"""
-    if not os.path.isfile(path):
+    if os.path.isdir(path):
+        path = os.path.normpath(path)
+        kind = "folder"                       # フォルダーは、zip と同じように、目次つきで変換する（conv_folder）
+    elif not os.path.isfile(path):
         raise ConvertError("ファイルが見つかりません: %s" % path)
-    kind = kind_of(path)
+    else:
+        kind = kind_of(path)
     if kind is None:
         ext = os.path.splitext(path)[1] or "（拡張子なし）"
         raise Unsupported("対応していない形式です: %s\n対応: %s" % (ext, " ".join(SUPPORTED)))
     # 出力の名前（画像のフォルダー名にも使う）。同名の出力を避けて別名にするとき、呼び出し側が指定する
-    _name = os.path.basename(path)
-    stem = options.pop("stem", None) or (_name if os.path.splitext(_name)[1].lower() == ".md" else os.path.splitext(_name)[0])   # convert_cli.default_stem と同じ規則
+    _name = os.path.basename(os.path.normpath(path))
+    stem = options.pop("stem", None) or (_name if (kind == "folder" or os.path.splitext(_name)[1].lower() == ".md") else os.path.splitext(_name)[0])   # convert_cli.default_stem と同じ規則
     import origin
     org = options.get("_origin") or origin.for_file(path, options, None)
     org = dict(org, type=org.get("type") or _KIND_LABEL.get(kind) or os.path.splitext(path)[1].lstrip(".").upper())
-    if kind in ("mail", "archive"):        # 中身の出典に、この入れ物の名前を足す（最上位なら、これが先頭）
+    if kind in ("mail", "archive", "folder"):        # 中身の出典に、この入れ物の名前を足す（最上位なら、これが先頭）
         options = dict(options, _chain=list(options.get("_chain") or []) + [_name])
         options.setdefault("_toppath", os.path.abspath(path))
     if kind == "legacy":
@@ -192,6 +196,8 @@ def convert(path, **options):
             import conv_pptx as m
         elif kind == "pdf":
             import conv_pdf as m
+        elif kind == "folder":
+            import conv_folder as m
         elif kind == "archive":
             import conv_archive as m
         else:

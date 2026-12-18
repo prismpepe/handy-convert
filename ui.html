@@ -91,7 +91,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
     <div id="drop">
       <div class="big">ここに文書をドロップ</div>
       <div>複数のファイルも、フォルダーも、まとめてドロップできます</div>
-      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
+      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnPickDir" title="フォルダーを選んで、変換します（下の「フォルダーを変換するとき」の設定に従います）">フォルダーを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
       <div id="kinds"></div>
     </div>
     <div id="list"></div>
@@ -103,6 +103,8 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
     </fieldset>
     <fieldset>
       <legend>変換の設定</legend>
+      <div class="line" title="フォルダー（ドロップ、または「フォルダーを選ぶ」）を変換するときのやり方です。階層ごとに目次（フォルダー名.md）を作ると、元のフォルダーの構成と、元のファイルへのリンクが残ります"><span>フォルダーのとき</span>
+        <select id="folderMode"><option value="index">階層ごとに、目次をつけて変換する</option><option value="each">中のファイルを、1 つずつ変換する</option></select></div>
       <div class="line"><span>同じ名前があるとき</span>
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
@@ -181,7 +183,7 @@ function setStatus(msg, warn) { const s = $('status'); s.textContent = msg || ''
 for (const ev of ['dragenter', 'dragover']) window.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); });
 for (const ev of ['dragleave', 'drop']) window.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || e.target === document.documentElement || !e.relatedTarget) $('drop').classList.remove('over'); });
 
-async function handleDrop(paths) { $('drop').classList.remove('over'); await addResult(await api.add_paths(paths)); }
+async function handleDrop(paths) { $('drop').classList.remove('over'); await addResult(await api.add_paths(paths, $('folderMode').value)); }
 window.handleDrop = handleDrop;
 
 async function addResult(r) {
@@ -231,7 +233,7 @@ function render(p) {
   $('btnGo').textContent = items.some(it => it.status === 'ok') && todo ? '残りを変換する' : '変換する';
   $('btnStop').hidden = !p.running;
   $('btnClear').disabled = p.running;
-  $('btnPick').disabled = p.running;
+  $('btnPick').disabled = p.running; $('btnPickDir').disabled = p.running;
   $('prog').classList.toggle('on', p.running);
   $('progbar').style.width = (p.total ? Math.round(100 * p.done / p.total) : 0) + '%';
   $('count').textContent = p.total ? (p.running ? p.done + ' / ' + p.total + ' 件' : p.total + ' 件') : '';
@@ -272,21 +274,22 @@ async function showDetail() {
 
 function outOptions() {
   const mode = document.querySelector('input[name=out]:checked').value;
-  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked, mail_html: $('mailHtml').checked, mail_attach_md: $('mailAttachMd').checked, archive_depth: parseInt($('archiveDepth').value, 10) || 2, archive_originals: $('archiveOriginals').checked, notes: $('notesOn').checked, source_path: !$('srcNoPath').checked };
+  return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked, mail_html: $('mailHtml').checked, mail_attach_md: $('mailAttachMd').checked, archive_depth: parseInt($('archiveDepth').value, 10) || 2, folder_mode: $('folderMode').value, archive_originals: $('archiveOriginals').checked, notes: $('notesOn').checked, source_path: !$('srcNoPath').checked };
 }
 
 async function savePrefs() {
   const o = outOptions();
-  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html, mail_attach_md: o.mail_attach_md, archive_depth: o.archive_depth, archive_originals: o.archive_originals, notes: o.notes, source_path: o.source_path });
+  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html, mail_attach_md: o.mail_attach_md, archive_depth: o.archive_depth, folder_mode: o.folder_mode, archive_originals: o.archive_originals, notes: o.notes, source_path: o.source_path });
 }
 
 $('btnPick').onclick = async () => addResult(await api.pick_files());
+$('btnPickDir').onclick = async () => { const r = await api.pick_input_folder(); if (r.path) await addResult(await api.add_paths([r.path], $('folderMode').value)); };
 $('btnClear').onclick = async () => { await api.clear_items(); sel = -1; await refresh(); showDetail(); setStatus('一覧を空にしました。'); };
 $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
 };
-for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml, #mailAttachMd, #archiveDepth, #archiveOriginals, #notesOn, #srcNoPath')) el.onchange = savePrefs;
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml, #mailAttachMd, #archiveDepth, #folderMode, #archiveOriginals, #notesOn, #srcNoPath')) el.onchange = savePrefs;
 
 $('btnGo').onclick = async () => {
   const o = outOptions();
@@ -350,6 +353,7 @@ window.addEventListener('pywebviewready', async () => {
   $('attachments').checked = prefs.attachments !== false;
   $('mailHtml').checked = prefs.mail_html !== false;
   $('mailAttachMd').checked = prefs.mail_attach_md === true;
+  $('folderMode').value = prefs.folder_mode === 'each' ? 'each' : 'index';
   $('archiveDepth').value = String([1, 2, 3].includes(prefs.archive_depth) ? prefs.archive_depth : 2);
   $('archiveOriginals').checked = prefs.archive_originals === true;
   $('notesOn').checked = prefs.notes !== false;

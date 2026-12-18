@@ -1,0 +1,130 @@
+"""フォルダーを、目次つきで、階層を保って変換する（conv_folder）。"""
+import os
+import re
+
+import pytest
+
+import convert_cli
+import origin
+from converter import convert
+
+
+def tree(tmp_path):
+    root = tmp_path / "入出金 v1.2"
+    for rel, txt in [("請求書/2025/12/a.txt", "請求A"), ("請求書/2025/12/明細 (1).txt", "明細1"), ("明細書/2026/01/明細 (1).txt", "明細2"),
+                     ("明細書/b.html", "<h1>見出しB</h1><p>本文B</p>"), ("直下.txt", "直下"), ("画像/x.png", "x"), ("~$lock.docx", "x"), ("Thumbs.db", "x")]:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(txt, encoding="utf-8")
+    return str(root)
+
+
+def write(tmp_path, r, root):
+    out = tmp_path / "out"
+    md = convert_cli.write_result(r, root, str(out), True, stem=convert_cli.default_stem(root))
+    return out, md
+
+
+def rels(out):
+    return sorted(os.path.relpath(os.path.join(d, f), out).replace("\\", "/") for d, _, fs in os.walk(out) for f in fs)
+
+
+def test_階層ごとに目次ができ_同名のファイルが連番にならない(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True)
+    out, md = write(tmp_path, r, root)
+    got = rels(out)
+    assert os.path.basename(md) == "入出金 v1.2.md"                       # 名前の「.2」を、拡張子として落とさない
+    for want in ["入出金 v1.2_files/請求書.md", "入出金 v1.2_files/請求書_files/2025.md", "入出金 v1.2_files/請求書_files/2025_files/12.md",
+                 "入出金 v1.2_files/請求書_files/2025_files/12_files/明細 (1).txt.md", "入出金 v1.2_files/明細書_files/2026_files/01_files/明細 (1).txt.md",
+                 "入出金 v1.2_files/直下.txt.md", "入出金 v1.2_files/明細書_files/b.html.md"]:
+        assert want in got, want
+    assert not any("(2)" in g for g in got)                              # 階層が違えば、連番にならない
+    assert not any(g.endswith(".png") or "lock" in g or "Thumbs" in g for g in got)   # 原本は、コピーしない。管理用のファイルは、変換しない
+
+
+def test_目次は直下だけ_原本のリンクがあり_管理用のファイルの件数を言う(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True)
+    top = r.markdown
+    assert "| 場所 | 種類 | 変換結果 | 状態 | 原本 |" in top
+    assert "| 請求書/ | フォルダー | [請求書.md](<入出金 v1.2_files/請求書.md>) | 変換 1 件 |" in top
+    assert "2025" not in top and "12/" not in top                         # 直下だけ（中のフォルダーの中身は、そのフォルダーの目次）
+    assert "file:///" in top and "直下.txt" in top
+    assert "管理用のファイル" in top and "2 件" in top
+    assert "原本は、元の場所にあります" in " ".join(r.warnings)
+
+
+def test_出典の_path_は_そのファイル自身で_container_は階層(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True)
+    out, _ = write(tmp_path, r, root)
+    f = out / "入出金 v1.2_files" / "請求書_files" / "2025_files" / "12_files" / "a.txt.md"
+    o = origin.parse(f.read_text(encoding="utf-8"))
+    assert o["source"] == "a.txt" and o["path"] == os.path.join(root, "請求書", "2025", "12", "a.txt")
+    assert o["container"] == "入出金 v1.2 › 請求書 › 2025 › 12" and o["type"] == "テキスト"
+    sub = origin.parse((out / "入出金 v1.2_files" / "請求書.md").read_text(encoding="utf-8"))
+    assert sub["type"] == "フォルダー" and sub["path"].endswith("請求書")
+
+
+def test_HTML_も変換できる_原本は取り出さないので(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True)
+    out, _ = write(tmp_path, r, root)
+    assert "見出しB" in (out / "入出金 v1.2_files" / "明細書_files" / "b.html.md").read_text(encoding="utf-8")
+
+
+def test_元のパスを書かない設定では_出典のパスも_原本の列も出さない(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True, source_path=False)
+    assert "file:///" not in r.markdown and "原本 |" not in r.markdown
+    out, _ = write(tmp_path, r, root)
+    for d, _, fs in os.walk(out):
+        for f in fs:
+            assert "path:" not in (open(os.path.join(d, f), encoding="utf-8").read().split("-->")[0])
+
+
+def test_変換できないものは_目次に残り_黙って落とさない(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True)
+    out, _ = write(tmp_path, r, root)
+    sub = (out / "入出金 v1.2_files" / "画像.md").read_text(encoding="utf-8")
+    assert "x.png" in sub and "変換の対象外" in sub and "file:///" in sub
+    assert any("x.png" in w for w in r.warnings)
+
+
+def test_zip_を含むフォルダー(tmp_path):
+    import zipfile
+    root = tmp_path / "資料"
+    root.mkdir()
+    with zipfile.ZipFile(root / "中.zip", "w") as z:
+        z.writestr("z.txt", "ジップの中")
+    r = convert(str(root), source_info=True)
+    out, _ = write(tmp_path, r, str(root))
+    got = rels(out)
+    assert "資料_files/中.zip.md" in got and "資料_files/中.zip_files/z.txt.md" in got
+    o = origin.parse((out / "資料_files" / "中.zip_files" / "z.txt.md").read_text(encoding="utf-8"))
+    assert o["path"] == str(root / "中.zip") and o["container"] == "資料 › 中.zip"
+
+
+def test_画面の裏側_フォルダーは_設定に従って_1つの項目か_中のファイルか(tmp_path, monkeypatch):
+    import handy_convert as hc
+    monkeypatch.setenv("APPDATA", str(tmp_path / "ad"))
+    root = tree(tmp_path)
+    a = hc.Api()
+    r = a.add_paths([root], "index")
+    assert r["added"] == 1 and a._items[0]["kind"] == "フォルダー" and a._items[0]["name"] == "入出金 v1.2"
+    b = hc.Api()
+    r = b.add_paths([root], "each")
+    assert r["added"] >= 5 and all(i["kind"] != "フォルダー" for i in b._items)
+    assert a.add_paths([root], "index")["added"] == 0                      # 同じフォルダーは、二重に足さない
+
+
+def test_出典に_フォルダーの中身の目印_via_が付く(tmp_path):
+    root = tree(tmp_path)
+    r = convert(root, source_info=True)
+    out, _ = write(tmp_path, r, root)
+    f = out / "入出金 v1.2_files" / "請求書_files" / "2025_files" / "12_files" / "a.txt.md"
+    assert origin.parse(f.read_text(encoding="utf-8"))["via"] == "フォルダー"
+    assert origin.parse((out / "入出金 v1.2_files" / "請求書.md").read_text(encoding="utf-8"))["via"] == "フォルダー"
+    assert "via" not in origin.parse(r.markdown)                          # 最上位の目次は、ふつうの文書と同じ場所にある

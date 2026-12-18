@@ -99,6 +99,7 @@ class Budget:
     def __init__(self):
         self.bytes = 0
         self.docs = 0
+        self.max_docs = MAX_DOCS
         self.notified = False
 
 
@@ -108,6 +109,7 @@ class Member:
     data: bytes = None   # None なら、取り出せなかった（note に理由）
     note: str = ""
     orig: str = None     # すでに原本を置いてあるときの、書き出す相対パス（メールの添付）
+    src: str = None      # 元の場所にある原本のパス（フォルダーの変換）。原本は、コピーせず、目次からこのパスへリンクする
 
 
 def looks_text(data):
@@ -234,21 +236,21 @@ def convert_members(members, folder, sink, result, options, nest, budget):
         if m.data is None:
             row["note"] = m.note or "取り出せません"
             continue
-        if ext in DANGEROUS:
+        if ext in DANGEROUS and not (m.src and kind in ("html", "mhtml")):          # 元の場所にあるもの（フォルダー）は、取り出さない（コピーしない）ので、HTML も変換できる。実行形式は、対象外になる
             row["note"] = "実行できる形式のため、取り出していません"
             continue
 
         def keep_original():
-            if row["orig"] is None:
+            if row["orig"] is None and not m.src:         # 元の場所に原本があるもの（フォルダー）は、コピーしない
                 row["orig"] = _put(images, "%s/%s" % (out_dir, name), m.data)
 
         if kind is None:
             keep_original()
             row.update(state="ng", note="変換の対象外の形式です")
             continue
-        if budget.docs >= MAX_DOCS:
+        if budget.docs >= budget.max_docs:
             keep_original()
-            row.update(state="ng", note="1 回に変換できる数（%d 件）を超えるため、変換していません" % MAX_DOCS)
+            row.update(state="ng", note="1 回に変換できる数（%d 件）を超えるため、変換していません" % budget.max_docs)
             continue
         budget.docs += 1
         entering = kind in ("archive", "mail")          # 中に、さらにファイルが入っているもの
@@ -286,7 +288,7 @@ def convert_members(members, folder, sink, result, options, nest, budget):
         result.warnings.append("取り出していないファイルが %d 件あります（実行できる形式、または安全でないパス: %s）。" % (len(blocked), "、".join(blocked[:5]) + (" ほか" if len(blocked) > 5 else "")))
     other = [r["path"] for r in rows if r["note"] == "変換の対象外の形式です"]
     if other:
-        result.warnings.append("変換の対象外の形式のファイルが %d 件あります（原本のまま残しました: %s）。" % (len(other), "、".join(other[:5]) + (" ほか" if len(other) > 5 else "")))
+        result.warnings.append("変換の対象外の形式のファイルが %d 件あります（%s: %s）。" % (len(other), "原本は、元の場所にあります" if any(m.src for m in members) else "原本のまま残しました", "、".join(other[:5]) + (" ほか" if len(other) > 5 else "")))
     held = [r["path"] for r in rows if r["state"] == "skip" and r["data_missing"]]
     if held:
         result.warnings.append("展開できなかったファイルが %d 件あります（パスワード付き・上限超過など: %s）。" % (len(held), "、".join(held[:5]) + (" ほか" if len(held) > 5 else "")))
@@ -316,6 +318,10 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sni
         opts["_nested"] = True                 # 注意は、親の目次・添付の一覧の直下に書く（子の末尾には付けない）
         import origin
         opts["_origin"] = origin.for_member(options, m.path)      # 出典: 元の名前（zip の中のパス）・入れ物・いちばん外側のファイル
+        if m.src:
+            opts["_origin"]["via"] = "フォルダー"
+            if opts["_origin"].get("path"):
+                opts["_origin"]["path"] = m.src                   # フォルダーの中の文書は、そのファイル自身のパス
         r = convert(path, stem=uname, **opts)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -337,8 +343,15 @@ def _do_archive(m, name, out_dir, row, sink, result, options, nest, budget):
     idx = _put(images, "%s/%s.md" % (out_dir, name), b"")
     child_folder = idx[:-3] + "_files"
     import origin
-    head = origin.build(**dict(origin.for_member(options, m.path, "zip"))) + "\n" if options.get("source_info") else ""    # この zip の目次の出典
+    org = origin.for_member(options, m.path, "zip")
+    if m.src:
+        org["via"] = "フォルダー"
+        if org.get("path"):
+            org["path"] = m.src
+    head = origin.build(**org) + "\n" if options.get("source_info") else ""    # この zip の目次の出典
     sub = dict(options, _chain=list(options.get("_chain") or []) + [name])                                    # 中身の入れ物の名前に、この zip を足す
+    if m.src:
+        sub["_toppath"] = m.src                                                                                # フォルダーの中の zip: 中身の出典の path は、この zip
     rows = convert_members(members, child_folder, sink, result, sub, nest + 1, budget)
     images[idx] = (head + build_index("%s" % name, rows, posixpath.dirname(idx), ["元のファイル: %s（%s、ファイル %d 件）" % (name, human_size(len(m.data)), len(members))],
                               result.warnings[start:], options.get("notes", True) is not False)).encode("utf-8")
@@ -361,6 +374,16 @@ def _summary(rows):
     return "、".join(parts)
 
 
+def file_link(path):
+    """元の場所にある原本へのリンク（絶対パスの file:///）。名前に、空白・かっこ・# % ? があっても、リンクとして読まれる。"""
+    if not path:
+        return ""
+    p = path.replace("\\", "/")
+    for a, b in (("%", "%25"), ("#", "%23"), ("?", "%3F"), ("<", "%3C"), (">", "%3E")):
+        p = p.replace(a, b)
+    return "[%s](<file:///%s>)" % (_cell(posixpath.basename(p.rstrip("/")) or p), p)
+
+
 def _cell(s):
     return str(s).replace("|", "\\|").replace("\n", " ")
 
@@ -377,10 +400,11 @@ def build_index(title, rows, base_dir, info_lines, notes=None, with_notes=True):
     lines += ["- %s" % s for s in info_lines]
     lines.append("- 変換: %d 件 ／ 変換できなかった %d 件 ／ 取り出さなかった %d 件" % (ok, ng, sk))
     lines += ["", "## 内容", ""]
+    has_src = any(r.get("src") for r in rows)                       # フォルダーの変換: 元の場所にある原本へのリンクの列を足す
     if not rows:
         lines.append("（取り出せるファイルがありません）")
     else:
-        lines += ["| 場所 | 種類 | 変換結果 | 状態 |", "| --- | --- | --- | --- |"]
+        lines += ["| 場所 | 種類 | 変換結果 | 状態 |" + (" 原本 |" if has_src else ""), "| --- | --- | --- | --- |" + (" --- |" if has_src else "")]
         for r in sorted(rows, key=lambda r: r["path"].lower()):
             if r["md"]:
                 res = "[%s](%s)" % (_cell(posixpath.basename(r["md"])), link(r["md"]))
@@ -391,7 +415,7 @@ def build_index(title, rows, base_dir, info_lines, notes=None, with_notes=True):
             status = r["note"]
             if r["nwarn"]:
                 status = (status + "、" if status else "") + "注意 %d 件" % r["nwarn"] + ("（%s）" % r["head"] if r.get("head") else "")
-            lines.append("| %s | %s | %s | %s |" % (_cell(r["path"]), _cell(r["label"]), res, _cell(status)))
+            lines.append("| %s | %s | %s | %s |" % (_cell(r["path"]), _cell(r["label"]), res, _cell(status)) + ((" %s |" % file_link(r["src"])) if has_src else ""))
     if notes and with_notes:
         from converter import notes_comment
         lines += ["", notes_comment(notes).rstrip("\n")]                  # 表の直下に、注意の全文（コメント。表示されず、検索の対象にもしない）
