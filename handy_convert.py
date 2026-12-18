@@ -177,9 +177,9 @@ class Api:
     def pick_files(self):
         return self.add_paths(pick_documents(None))
 
-    def pick_input_folder(self):
-        """変換するフォルダーを選ぶ（保存先を選ぶ pick_folder とは別）。"""
-        return {"path": dialogs.pick_folder(None) or ""}
+    def pick_input_folders(self):
+        """変換するフォルダーを、複数まとめて選ぶ（保存先を選ぶ pick_folder とは別）。"""
+        return {"paths": dialogs.pick_folders(None, "変換するフォルダーを選んでください（Ctrl キーや Shift キーで、複数選べます）") or []}
 
     def pick_folder(self):
         return {"path": dialogs.pick_folder(None) or ""}

@@ -62,6 +62,15 @@ def run():
         check('最上位の目次がある', os.path.isfile(os.path.join(out, '入出金.md')) and os.path.isfile(os.path.join(out, '入出金_files', '請求書.md')), True)
         js("document.querySelector('#list .row').click(); null"); time.sleep(.8)
         check('結果の表示に、目次の内容（原本の列）が出る', js("document.body.innerText.includes('原本')"), True)
+        # 「フォルダーを選ぶ...」: 複数のフォルダー（文書の種別ごと）を、まとめて選ぶ。選択画面だけを差し替える
+        sub = [os.path.join(root, '請求書'), os.path.join(root, '明細書')]
+        app.dialogs.pick_folders = lambda *a, **k: sub
+        js("(async () => { await api.clear_items(); })(); null"); time.sleep(.5)
+        js("document.getElementById('btnPickDir').click(); null"); time.sleep(1.2)
+        check('複数のフォルダーを選ぶと、それぞれが、項目になる（親のフォルダーの目次は、作られない）', js("Array.from(document.querySelectorAll('#list .row .nm')).map(e => e.textContent)"), ['請求書', '明細書'])
+        js("document.getElementById('btnGo').click(); null")
+        check('それぞれの目次ができる', wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60), True)
+        check('出力は、選んだフォルダーごと（親の目次は、ない）', (os.path.isfile(os.path.join(out, '請求書.md')), os.path.isfile(os.path.join(out, '明細書.md')), os.path.isfile(os.path.join(out, '入出金 (2).md'))), (True, True, False))
         # 設定を「1 つずつ」にすると、フォルダーの中のファイルが、個別の項目になる
         js("(async () => { await api.clear_items(); document.getElementById('folderMode').value = 'each'; document.getElementById('folderMode').dispatchEvent(new Event('change')); })(); null"); time.sleep(.8)
         js("handleDrop(%s); null" % _json.dumps([root])); time.sleep(1)
