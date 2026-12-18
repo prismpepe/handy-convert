@@ -110,6 +110,7 @@ class Member:
     note: str = ""
     orig: str = None     # すでに原本を置いてあるときの、書き出す相対パス（メールの添付）
     src: str = None      # 元の場所にある原本のパス（フォルダーの変換）。原本は、コピーせず、目次からこのパスへリンクする
+    out_name: str = None # 書き出す名前（フォルダーの変換: 同じ名前を区別するため、原本の名前に、場所を足したもの）。無ければ path の最後
 
 
 def looks_text(data):
@@ -225,7 +226,7 @@ def convert_members(members, folder, sink, result, options, nest, budget):
         if parts is None:
             row["note"] = "安全でないパスのため、取り出していません"
             continue
-        name = parts[-1]
+        name = m.out_name or parts[-1]
         out_dir = "/".join([folder] + parts[:-1])
         ext = posixpath.splitext(name)[1].lower()
         kind = "archive" if ext == ".zip" else kind_of(name)

@@ -35,11 +35,12 @@ def test_階層ごとに目次ができ_同名のファイルが連番になら�
     out, md = write(tmp_path, r, root)
     got = rels(out)
     assert os.path.basename(md) == "入出金 v1.2.md"                       # 名前の「.2」を、拡張子として落とさない
-    for want in ["入出金 v1.2_files/請求書.md", "入出金 v1.2_files/請求書_files/2025.md", "入出金 v1.2_files/請求書_files/2025_files/12.md",
-                 "入出金 v1.2_files/請求書_files/2025_files/12_files/明細 (1).txt.md", "入出金 v1.2_files/明細書_files/2026_files/01_files/明細 (1).txt.md",
-                 "入出金 v1.2_files/直下.txt.md", "入出金 v1.2_files/明細書_files/b.html.md"]:
+    for want in ["入出金 v1.2_files/請求書.md", "入出金 v1.2_files/2025.md", "入出金 v1.2_files/12.md",
+                 "入出金 v1.2_files/明細 (1) (12).txt.md", "入出金 v1.2_files/明細 (1) (01).txt.md",
+                 "入出金 v1.2_files/直下.txt.md", "入出金 v1.2_files/b.html.md"]:
         assert want in got, want
-    assert not any("(2)" in g for g in got)                              # 階層が違えば、連番にならない
+    assert not any("(2)" in g for g in got)                              # 同じ名前は、場所で区別する（連番にしない）
+    assert not any("_files/" in g.split("入出金 v1.2_files/", 1)[-1] for g in got if g.startswith("入出金 v1.2_files/"))   # 平ら（階層の入れ子の置き場は作らない）
     assert not any(g.endswith(".png") or "lock" in g or "Thumbs" in g for g in got)   # 原本は、コピーしない。管理用のファイルは、変換しない
 
 
@@ -59,7 +60,7 @@ def test_出典の_path_は_そのファイル自身で_container_は階層(tmp_
     root = tree(tmp_path)
     r = convert(root, source_info=True)
     out, _ = write(tmp_path, r, root)
-    f = out / "入出金 v1.2_files" / "請求書_files" / "2025_files" / "12_files" / "a.txt.md"
+    f = out / "入出金 v1.2_files" / "a.txt.md"
     o = origin.parse(f.read_text(encoding="utf-8"))
     assert o["source"] == "a.txt" and o["path"] == os.path.join(root, "請求書", "2025", "12", "a.txt")
     assert o["container"] == "入出金 v1.2 › 請求書 › 2025 › 12" and o["type"] == "テキスト"
@@ -71,7 +72,7 @@ def test_HTML_も変換できる_原本は取り出さないので(tmp_path):
     root = tree(tmp_path)
     r = convert(root, source_info=True)
     out, _ = write(tmp_path, r, root)
-    assert "見出しB" in (out / "入出金 v1.2_files" / "明細書_files" / "b.html.md").read_text(encoding="utf-8")
+    assert "見出しB" in (out / "入出金 v1.2_files" / "b.html.md").read_text(encoding="utf-8")
 
 
 def test_元のパスを書かない設定では_出典のパスも_原本の列も出さない(tmp_path):
@@ -124,7 +125,28 @@ def test_出典に_フォルダーの中身の目印_via_が付く(tmp_path):
     root = tree(tmp_path)
     r = convert(root, source_info=True)
     out, _ = write(tmp_path, r, root)
-    f = out / "入出金 v1.2_files" / "請求書_files" / "2025_files" / "12_files" / "a.txt.md"
+    f = out / "入出金 v1.2_files" / "a.txt.md"
     assert origin.parse(f.read_text(encoding="utf-8"))["via"] == "フォルダー"
     assert origin.parse((out / "入出金 v1.2_files" / "請求書.md").read_text(encoding="utf-8"))["via"] == "フォルダー"
     assert "via" not in origin.parse(r.markdown)                          # 最上位の目次は、ふつうの文書と同じ場所にある
+
+
+def test_同じ名前は_場所で区別し_名前が長ければ短くする_階層は出典に残る(tmp_path):
+    root = tmp_path / "管理"
+    for rel in ["明細/2025/10/入出金明細書.txt", "明細/2025/11/入出金明細書.txt", "明細/2026/10/入出金明細書.txt", "長い/" + "あ" * 120 + ".txt"]:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("残高 " + rel, encoding="utf-8")
+    r = convert(str(root), source_info=True)
+    out, md = write(tmp_path, r, str(root))
+    got = rels(out)
+    docs = [g for g in got if "入出金明細書" in g]
+    assert len(docs) == 3 and len(set(docs)) == 3
+    assert all("(" in g for g in docs)                                    # 同じ名前は、場所を足して区別する
+    assert not any("(2)" in g for g in got)
+    assert all(g.count("/") <= 1 for g in got)                           # 平ら（置き場は 1 段）
+    cont = sorted(origin.parse((out / g).read_text(encoding="utf-8"))["container"] for g in docs)
+    assert cont == ["管理 › 明細 › 2025 › 10", "管理 › 明細 › 2025 › 11", "管理 › 明細 › 2026 › 10"] or [c.split(" › ", 1)[-1] for c in cont] == ["明細 › 2025 › 10", "明細 › 2025 › 11", "明細 › 2026 › 10"]
+    assert len([g for g in got if g.startswith(os.path.basename(md)[:-3]) and "10" in os.path.basename(g) and "入出金" not in g]) == 2   # フォルダー「10」の目次も、2 つ区別される
+    assert all(len(os.path.basename(g)) < 100 for g in got)                # 長い名前は短くなる
+    assert "短くした" in " ".join(r.warnings)

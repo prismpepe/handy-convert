@@ -57,8 +57,8 @@ def run():
         js("document.getElementById('btnGo').click(); null")
         check('変換が終わる', wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60), True)
         got = sorted(os.path.relpath(os.path.join(d, f), out).replace('\\', '/') for d, _, fs in os.walk(out) for f in fs)
-        check('階層ごとに目次ができ、同名のファイルが連番にならない',
-              [g for g in got if g.endswith('明細.txt.md')], ['入出金_files/明細書_files/2026_files/01_files/明細.txt.md', '入出金_files/請求書_files/2025_files/12_files/明細.txt.md'])
+        check('文書は平らに置かれ、同名のファイルは、場所で区別される（連番にならない）',
+              [g for g in got if g.startswith('入出金_files/明細 (') and g.endswith('.txt.md')], ['入出金_files/明細 (01).txt.md', '入出金_files/明細 (12).txt.md'])
         check('最上位の目次がある', os.path.isfile(os.path.join(out, '入出金.md')) and os.path.isfile(os.path.join(out, '入出金_files', '請求書.md')), True)
         js("document.querySelector('#list .row').click(); null"); time.sleep(.8)
         check('結果の表示に、目次の内容（原本の列）が出る', js("document.body.innerText.includes('原本')"), True)
