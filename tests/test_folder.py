@@ -150,3 +150,33 @@ def test_同じ名前は_場所で区別し_名前が長ければ短くする_�
     assert len([g for g in got if g.startswith(os.path.basename(md)[:-3]) and "10" in os.path.basename(g) and "入出金" not in g]) == 2   # フォルダー「10」の目次も、2 つ区別される
     assert all(len(os.path.basename(g)) < 100 for g in got)                # 長い名前は短くなる
     assert "短くした" in " ".join(r.warnings)
+
+
+def test_原本へのリンクの行が_文書の先頭に入り_設定で切れる_zipの中には入らない(tmp_path):
+    import zipfile
+    root = tmp_path / "資料"
+    (root / "明細").mkdir(parents=True)
+    (root / "明細" / "請求 書.txt").write_text("本文です", encoding="utf-8")
+    with zipfile.ZipFile(root / "明細" / "中.zip", "w") as z:
+        z.writestr("z.txt", "zip の中")
+    r = convert(str(root), source_info=True)
+    out, md = write(tmp_path, r, str(root))
+    doc = (out / "資料_files" / "請求 書.txt.md").read_text(encoding="utf-8")
+    body = doc.split("-->", 1)[1].strip().split("\n")
+    assert body[0].startswith("原本: [請求 書.txt](<file:///") and body[0].endswith("請求 書.txt>)")     # 見出しの無い文書は、先頭
+    (root / "明細" / "見出し.html").write_text("<h1>題です</h1><p>本文</p>", encoding="utf-8")
+    h = convert(str(root / "明細" / "見出し.html"), source_info=True).markdown.split("-->", 1)[1].strip().split("\n")
+    assert h[0] == "# 題です" and h[2].startswith("原本: [見出し.html]")           # 見出しのある文書は、最初の見出しの下
+    inner = (out / "資料_files" / "中.zip_files" / "z.txt.md").read_text(encoding="utf-8")
+    assert "原本:" not in inner                                            # zip の中には、ファイルとしての原本が無い
+    assert "原本:" not in (out / "資料_files" / "明細.md").read_text(encoding="utf-8").split("-->", 1)[1].split("\n## ")[0]    # フォルダーの目次にも、入れない
+    r2 = convert(str(root), source_info=True, source_link=False)
+    out2 = tmp_path / "o2"
+    convert_cli.write_result(r2, str(root), str(out2), True, stem="資料")
+    assert "原本:" not in (out2 / "資料_files" / "請求 書.txt.md").read_text(encoding="utf-8")
+    r3 = convert(str(root), source_info=True, source_path=False)
+    out3 = tmp_path / "o3"
+    convert_cli.write_result(r3, str(root), str(out3), True, stem="資料")
+    assert "原本:" not in (out3 / "資料_files" / "請求 書.txt.md").read_text(encoding="utf-8")     # パスを書かない設定のときは、リンクも書かない
+    single = convert(str(root / "明細" / "請求 書.txt"), source_info=True)
+    assert "原本: [請求 書.txt](<file:///" in single.markdown

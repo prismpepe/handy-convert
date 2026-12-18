@@ -38,6 +38,36 @@ def parse(markdown):
     return out
 
 
+def link_line(org):
+    """文書の先頭に足す、原本へのリンク（見える 1 行）。原本が、元の場所のファイルとして、あるときだけ。
+    単独の入力と、フォルダーの中の文書が対象（zip・メールの中の文書は、原本がファイルとして無いので、足さない）。"""
+    path = org.get("path")
+    if not path or org.get("type") == "フォルダー" or (org.get("container") and org.get("via") != "フォルダー"):
+        return ""
+    p = path.replace("\\", "/")
+    for a, b in (("%", "%25"), ("#", "%23"), ("?", "%3F"), ("<", "%3C"), (">", "%3E")):
+        p = p.replace(a, b)
+    name = os.path.basename(p.rstrip("/")) or p
+    name = name.replace("[", "\\[").replace("]", "\\]")
+    return "原本: [%s](<file:///%s>)" % (name, p)
+
+
+def with_link(markdown, org, options):
+    """変換結果に、原本へのリンクの行を足す（最初の見出しの直後。見出しが無ければ、先頭）。設定 source_link（既定オン）で切れる。"""
+    if options.get("source_link", True) is False:
+        return markdown
+    line = link_line(org)
+    if not line:
+        return markdown
+    lines = markdown.split("\n")
+    for i, l in enumerate(lines):
+        if l.strip():
+            if l.startswith("# "):
+                return "\n".join(lines[:i + 1] + ["", line] + lines[i + 1:])
+            break
+    return line + "\n\n" + markdown
+
+
 def for_file(path, options, label):
     """単独（最上位）の入力。path は元のファイル。"""
     return {"source": os.path.basename(path),

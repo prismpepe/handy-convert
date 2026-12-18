@@ -248,7 +248,8 @@ class Api:
                    "archive_depth": _depth((options or {}).get("archive_depth")),
                    "archive_originals": bool((options or {}).get("archive_originals")),
                    "notes": (options or {}).get("notes") is not False,
-                   "source_path": (options or {}).get("source_path") is not False}
+                   "source_path": (options or {}).get("source_path") is not False,
+                   "source_link": (options or {}).get("source_link") is not False}
             if opt["out_dir"] and not os.path.isdir(opt["out_dir"]):
                 try:
                     os.makedirs(opt["out_dir"], exist_ok=True)
@@ -297,7 +298,7 @@ class Api:
         try:
             r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"],
                         mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"], notes=opt["notes"],
-                        source_info=True, source_path=opt["source_path"])
+                        source_info=True, source_path=opt["source_path"], source_link=opt["source_link"])
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
