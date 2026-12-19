@@ -101,7 +101,8 @@ def main(argv=None):
         try:
             r = convert(src, main_only=args.main_only, bullets=args.bullets, attachments=not args.no_attachments, mail_html=not args.mail_text,
                         mail_attach_md=args.attach_md, archive_depth=args.depth, archive_originals=args.keep_originals, notes=not args.no_notes,
-                        source_info=not args.no_source, source_path=not args.no_source_path, source_link=not args.no_source_link)
+                        source_info=not args.no_source, source_path=not args.no_source_path, source_link=not args.no_source_link,
+                        out_dir=args.out or os.path.dirname(os.path.abspath(src)))
             out = write_result(r, src, args.out or os.path.dirname(os.path.abspath(src)), args.force)
             print("変換しました: %s（画像・添付 %d 点）" % (out, len(r.images)))
             for w in r.warnings:

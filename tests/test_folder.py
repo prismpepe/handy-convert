@@ -163,7 +163,7 @@ def test_原本へのリンクの行が_文書の先頭に入り_設定で切れ
     out, md = write(tmp_path, r, str(root))
     doc = (out / "資料_files" / "請求 書.txt.md").read_text(encoding="utf-8")
     body = doc.split("-->", 1)[1].strip().split("\n")
-    assert body[0].startswith("原本: [請求 書.txt](<file:///") and body[0].endswith("請求 書.txt>)")     # 見出しの無い文書は、先頭
+    assert body[0].startswith("原本: [請求 書.txt](<file:///") and body[0].endswith("請求 書.txt>)")      # 出力先が分からないとき（API）は、絶対パス     # 見出しの無い文書は、先頭
     (root / "明細" / "見出し.html").write_text("<h1>題です</h1><p>本文</p>", encoding="utf-8")
     h = convert(str(root / "明細" / "見出し.html"), source_info=True).markdown.split("-->", 1)[1].strip().split("\n")
     assert h[0] == "# 題です" and h[2].startswith("原本: [見出し.html]")           # 見出しのある文書は、最初の見出しの下
@@ -180,3 +180,30 @@ def test_原本へのリンクの行が_文書の先頭に入り_設定で切れ
     assert "原本:" not in (out3 / "資料_files" / "請求 書.txt.md").read_text(encoding="utf-8")     # パスを書かない設定のときは、リンクも書かない
     single = convert(str(root / "明細" / "請求 書.txt"), source_info=True)
     assert "原本: [請求 書.txt](<file:///" in single.markdown
+
+
+def test_原本へのリンクは_同じドライブなら相対パス_出力先が違うドライブなら絶対パスで警告(tmp_path):
+    root = tmp_path / "資料"
+    (root / "明細").mkdir(parents=True)
+    (root / "明細" / "請求 書.txt").write_text("本文です", encoding="utf-8")
+    out = tmp_path / "出力"
+    r = convert(str(root), source_info=True, out_dir=str(out))
+    convert_cli.write_result(r, str(root), str(out), True, stem="資料")
+    body = (out / "資料_files" / "請求 書.txt.md").read_text(encoding="utf-8").split("-->", 1)[1].strip().split("\n")[0]
+    assert body == "原本: [請求 書.txt](<../../資料/明細/請求 書.txt>)"      # 文書の置き場（出力/資料_files）から見た位置。利用者名などは入らない
+    assert str(tmp_path).replace("\\", "/") not in body and not any("絶対パス" in w for w in r.warnings)
+    # 同じ場所に書く単独の変換
+    f = root / "明細" / "請求 書.txt"
+    s = convert(str(f), source_info=True, out_dir=str(f.parent))
+    assert "原本: [請求 書.txt](<請求 書.txt>)" in s.markdown
+    # ドライブが違う（relpath が ValueError になる）ときは、絶対パスにして、警告を出す
+    import os, origin
+    real = os.path.relpath
+    def other_drive(*a, **k):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+    os.path.relpath = other_drive
+    try:
+        d = convert(str(f), source_info=True, out_dir=str(f.parent))
+    finally:
+        os.path.relpath = real
+    assert "(<file:///" in d.markdown and any("絶対パス" in w for w in d.warnings)

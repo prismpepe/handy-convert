@@ -152,7 +152,7 @@ def _convert_legacy(path, stem, options):
     if options.get("source_info"):
         import origin
         o = options["_origin"]
-        result.markdown = origin.build(**o) + "\n" + origin.with_link(result.markdown, o, options)
+        result.markdown = origin.build(**o) + "\n" + origin.with_link(result.markdown, o, options, result.warnings)
     return result
 
 
@@ -213,5 +213,5 @@ def convert(path, **options):
     result.markdown = result.markdown.rstrip() + "\n"
     finalize_notes(result, options, kind)
     if options.get("source_info"):
-        result.markdown = origin.build(**org) + "\n" + origin.with_link(result.markdown, org, options)
+        result.markdown = origin.build(**org) + "\n" + origin.with_link(result.markdown, org, options, result.warnings)
     return result

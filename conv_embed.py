@@ -316,6 +316,8 @@ def _do_document(m, name, out_dir, row, sink, result, options, nest, budget, sni
             f.write(m.data)
         opts = _sub_options(options, nest + 1)
         opts["_budget"] = budget
+        if options.get("out_dir"):
+            opts["out_dir"] = os.path.join(options["out_dir"], *out_dir.split("/"))      # この文書を書く場所（原本への相対リンクの基準）
         opts["_nested"] = True                 # 注意は、親の目次・添付の一覧の直下に書く（子の末尾には付けない）
         import origin
         opts["_origin"] = origin.for_member(options, m.path)      # 出典: 元の名前（zip の中のパス）・入れ物・いちばん外側のファイル
