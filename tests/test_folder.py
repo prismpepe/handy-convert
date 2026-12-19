@@ -207,3 +207,40 @@ def test_原本へのリンクは_同じドライブなら相対パス_出力先
     finally:
         os.path.relpath = real
     assert "(<file:///" in d.markdown and any("絶対パス" in w for w in d.warnings)
+
+
+def test_パスが260文字を超える深い階層の文書も_変換できる(tmp_path):
+    import os, sys
+    if os.name != "nt":
+        return
+    root = str(tmp_path / "資料")
+    d = root
+    for i in range(14):
+        d = os.path.join(d, "第%d階層のとても長いフォルダー名です" % i)
+    assert len(d) > 280
+    os.makedirs("\\\\?\\" + d)
+    with open("\\\\?\\" + os.path.join(d, "最深の文書.txt"), "w", encoding="utf-8") as f:
+        f.write("本文です")
+    out = str(tmp_path / "出力")
+    r = convert(root, source_info=True, out_dir=out)
+    convert_cli.write_result(r, root, out, True, stem="資料")
+    assert not any("読めませんでした" in w for w in r.warnings)
+    doc = (tmp_path / "出力" / "資料_files" / "最深の文書.txt.md").read_text(encoding="utf-8")
+    assert "本文です" in doc and "\\\\?\\" not in doc               # 読むときだけ使う接頭辞が、出典やリンクに入らない
+    assert "container: 資料 › 第0階層のとても長いフォルダー名です" in doc
+
+
+def test_出力先が深くて260文字を超えても_書ける(tmp_path):
+    import os
+    if os.name != "nt":
+        return
+    root = tmp_path / "資料"
+    root.mkdir()
+    (root / ("あ" * 150 + ".txt")).write_text("本文", encoding="utf-8")
+    out = str(tmp_path)
+    while len(out) < 230:
+        out = os.path.join(out, "出力先の深いフォルダー")
+    r = convert(str(root), source_info=True, out_dir=out)
+    convert_cli.write_result(r, str(root), out, True, stem="資料")
+    names = os.listdir("\\\\?\\" + os.path.join(out, "資料_files"))
+    assert len(names) == 1 and names[0].endswith(".txt.md") and "~" in names[0]       # 長い名前は、短くして、識別用の文字を付ける

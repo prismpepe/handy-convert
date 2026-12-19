@@ -49,9 +49,20 @@ class _Node:
         self.out = None                     # このフォルダーの目次の名前（.md の前）
 
 
+def _long(p):
+    """Windows の 260 文字の上限を超える深い場所も読めるように、長いパスは \\\\?\\ を付ける（読むときだけ。書く名前には使わない）。"""
+    if os.name == "nt" and len(p) >= 200 and not p.startswith("\\\\") and os.path.isabs(p):
+        return "\\\\?\\" + p
+    return p
+
+
+def _plain(p):
+    return p[4:] if p.startswith("\\\\?\\") and not p.startswith("\\\\?\\UNC") else p
+
+
 def _scan(dirpath, chain, node, result, count):
     try:
-        entries = sorted(os.scandir(dirpath), key=lambda e: e.name.lower())
+        entries = sorted(os.scandir(_long(dirpath)), key=lambda e: e.name.lower())
     except OSError as e:
         result.warnings.append("フォルダー「%s」を読めませんでした（%s）。" % (os.path.basename(dirpath), type(e).__name__))
         return
@@ -63,7 +74,7 @@ def _scan(dirpath, chain, node, result, count):
             count.dirs += 1
             child = _Node(e, node.chain + [e.name])
             node.dirs.append(child)
-            _scan(e.path, child.chain, child, result, count)
+            _scan(_plain(e.path), child.chain, child, result, count)
 
 
 def _walk(node):
@@ -123,14 +134,14 @@ def _assign_names(root, count):
 def _members(node, names, keep_src):
     out = []
     for e in node.files:
-        src = e.path
+        src = _plain(e.path)
         nm = names[id(e)]
         try:
             size = e.stat().st_size
             if size > conv_embed.MAX_MEMBER:
                 out.append(conv_embed.Member(path=e.name, data=None, note="大きすぎるため、変換していません（%s）" % conv_embed.human_size(size), src=src, out_name=nm))
                 continue
-            with open(src, "rb") as f:
+            with open(_long(src), "rb") as f:
                 out.append(conv_embed.Member(path=e.name, data=f.read(), src=src, out_name=nm))
         except OSError as ex:
             out.append(conv_embed.Member(path=e.name, data=None, note="読めません（%s）" % type(ex).__name__, src=src, out_name=nm))
@@ -149,11 +160,11 @@ def _rows(node, flat, names, sink, result, options, budget, keep_src):
         sink.images[idx] = b""
         start = len(result.warnings)
         srows = _rows(d, flat, names, sink, result, options, budget, keep_src)
-        head = origin.build(source=d.entry.name, path=(d.entry.path if keep_src else None), container=origin.SEP.join(node.chain) or None, type="フォルダー", via="フォルダー") + "\n" if options.get("source_info") else ""
+        head = origin.build(source=d.entry.name, path=(_plain(d.entry.path) if keep_src else None), container=origin.SEP.join(node.chain) or None, type="フォルダー", via="フォルダー") + "\n" if options.get("source_info") else ""
         nested = result.warnings[start:]
         sink.images[idx] = (head + conv_embed.build_index(d.entry.name, srows, flat, ["元のフォルダー: %s" % d.entry.name], nested, options.get("notes", True) is not False)).encode("utf-8")
         rows.append({"path": d.entry.name + "/", "label": "フォルダー", "md": idx, "orig": None, "note": conv_embed._summary(srows), "nwarn": len(nested),
-                     "state": "ok", "data_missing": False, "head": conv_embed.headline(nested), "src": d.entry.path if keep_src else None})
+                     "state": "ok", "data_missing": False, "head": conv_embed.headline(nested), "src": _plain(d.entry.path) if keep_src else None})
     return rows
 
 

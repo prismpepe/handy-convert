@@ -35,18 +35,19 @@ def write_result(result, src, out_dir, force=False, stem=None):
     """変換結果を書き出す。書いた .md のパスを返す。既存を黙って上書きしない。
     stem を指定したときは、その名前で書く（convert にも同じ stem を渡しておくこと。画像の相対パスが合わなくなる）。"""
     stem = stem or default_stem(src)
-    os.makedirs(out_dir, exist_ok=True)
+    from conv_folder import _long                      # 出力先が深くて、260 文字を超えても、書けるように
+    os.makedirs(_long(os.path.abspath(out_dir)), exist_ok=True)
     md_path = os.path.join(out_dir, stem + ".md")
     if os.path.exists(md_path) and os.path.exists(src) and os.path.samefile(md_path, src):
         raise ConvertError("元のファイルと同じ名前なので、書きません（元のファイルは上書きしません）: %s" % md_path)
     if os.path.exists(md_path) and not force:
         raise ConvertError("すでにあります: %s（上書きするには --force）" % md_path)
     for rel, data in result.images.items():
-        p = os.path.join(out_dir, *rel.split("/"))
+        p = _long(os.path.abspath(os.path.join(out_dir, *rel.split("/"))))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as f:
             f.write(data)
-    with open(md_path, "w", encoding="utf-8", newline="\n") as f:
+    with open(_long(os.path.abspath(md_path)), "w", encoding="utf-8", newline="\n") as f:
         f.write(result.markdown)
     return md_path
 
