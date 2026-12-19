@@ -172,7 +172,7 @@ def convert(path, kind, sink, result, **options):
     budget = conv_embed.Budget()
     budget.max_docs = MAX_FOLDER_DOCS
     flat = sink.folder[:-len("_images")] + "_files"
-    sub = dict(options, _budget=budget)
+    sub = dict(options, _budget=budget, _abs_links=[])
     count = _Count()
     root = _Node(None, list(options.get("_chain") or []))
     _scan(path, root.chain, root, result, count)
@@ -185,6 +185,8 @@ def convert(path, kind, sink, result, **options):
         info.append("管理用のファイル（~$… のロックファイル、Thumbs.db など）%d 件は、変換していません。" % count.junk)
     if count.renamed:
         info.append("同じ名前が複数あったため、名前に場所（フォルダー名）を足したものが %d 件あります。どのフォルダーにあったかは、各文書の出典（container）と、フォルダーの目次に残っています。" % count.renamed)
+    if sub["_abs_links"]:
+        result.warnings.append("原本へのリンクが、絶対パスになった文書が %d 件あります（原本と出力先のドライブが違うため、相対パスで書けません）。パスに利用者名などが入るので、公開する文書では、設定でリンクを切ってください。" % len(sub["_abs_links"]))
     if count.cut:
         result.warnings.append("名前が長いため、短くしたものが %d 件あります（名前の終わりに、識別用の文字が付いています。元の名前は、出典の source にあります）。" % count.cut)
     if not rows:

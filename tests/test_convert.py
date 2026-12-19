@@ -1360,7 +1360,7 @@ def test_出典_単独のファイルは_名前_フルパス_種類_日時を先
     md = convert(str(f), source_info=True).markdown
     assert md.startswith("<!-- Handy Convert 出典\n") and md.index("-->") < md.index("本文")
     o = origin.parse(md)
-    assert o["source"] == "見積- -書.txt" and o["path"] == str(f.resolve()).replace("--", "- -") and o["type"] == "テキスト" and "converted" in o   # -- は、コメントを壊すので - - にする
+    assert o["source"] == "見積--書.txt" and o["path"] == str(f.resolve()) and o["type"] == "テキスト" and "converted" in o   # -- は、コメントを壊すので -&#45; で書き、読むときに戻す（名前や場所は、そのまま戻る）
     assert "container" not in o
     o2 = origin.parse(convert(str(f), source_info=True, source_path=False).markdown)
     assert "path" not in o2 and o2["source"]                                   # パスを書かない設定
@@ -1410,7 +1410,7 @@ def test_出典_貼り付けを保存するときだけ_クリップボードの
     html = "Version:0.9\r\nSourceURL:https://example.com/a--b\r\n<html>"
     md = conv_paste.with_origin(r.markdown, "共用部の点検", used, html)
     o = origin.parse(md)
-    assert o["source"] == "クリップボード" and o["type"] == "テキスト" and o["title"] == "共用部の点検" and o["url"] == "https://example.com/a- -b"
+    assert o["source"] == "クリップボード" and o["type"] == "テキスト" and o["title"] == "共用部の点検" and o["url"] == "https://example.com/a--b"
     assert conv_paste.with_origin(md, "x", used) == md                          # 付いていれば、重ねない
     assert "url" not in origin.parse(conv_paste.with_origin("本文\n", "", "text", "<p>x</p>"))   # 取れなければ書かない
 
@@ -1514,6 +1514,9 @@ def test_msg_RTFの中に符号化できないバイトがあっても_日本語
            b"{\\*\\htmltag92 </span>}\\htmlrtf }\\htmlrtf0 \\'82\\'b1\\'82\\'f1\\'82\\'c9\\'82\\'bf\\'82\\'cd}")
     html = conv_msg.extract_html(rtf)
     assert "愛須さん" in html and "こんにちは" in html                  # 1 か所の変換できないバイトで、全体が cp1252 で読まれない
+    st = {}
+    conv_msg.extract_html(rtf, st)
+    assert st == {"symbol": 1}                                         # 読めなかった文字の数を、呼び出し側が、注意に書けるように返す
 
 
 def test_msg_RTFのフォントごとの文字集合で読む_簡体字フォントの引用はGBK():

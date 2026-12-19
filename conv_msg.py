@@ -241,10 +241,12 @@ def _font_encodings(rtf):
         cp = _CHARSET_CP.get(int(m.group(2)))
         if cp:
             out[int(m.group(1))] = _codepage_name(cp)
+        elif int(m.group(2)) == 2:
+            out[int(m.group(1))] = "symbol"                 # Wingdings・Symbol など、記号のフォント（文字として読めない）
     return out
 
 
-def extract_html(rtf):
+def extract_html(rtf, stats=None):
     """Outlook が RTF に包んだ HTML（\\fromhtml、MS-OXRTFEX）を取り出す。包んでいなければ None。
     HTML のタグは {\\*\\htmltag… } の中に、本文の文字は外に入っている。\\htmlrtf … \\htmlrtf0 の間は、RTF のためだけの文字なので読み飛ばす。"""
     if b"\\fromhtml" not in rtf[:4096]:
@@ -257,12 +259,21 @@ def extract_html(rtf):
 
     def flush():
         if buf:
+            if fenc == "symbol":                         # 記号のフォントの文字は、読めないので、「�」にして、数を覚える（呼び出し側が、注意に書く）
+                out.append("\ufffd" * len(buf))
+                if stats is not None:
+                    stats["symbol"] = stats.get("symbol", 0) + len(buf)
+                buf.clear()
+                return
             try:
                 # 1 か所でも変換できないバイト（Wingdings の記号など）があっても、全体を別の符号化で読み直さない（日本語が、すべて化ける）。
                 # その 1 バイトだけを「�」にして、あとは、指定の符号化のまま読む
-                out.append(bytes(buf).decode(fenc or enc or "cp1252", errors="replace"))
+                t = bytes(buf).decode(fenc or enc or "cp1252", errors="replace")
             except LookupError:
-                out.append(bytes(buf).decode("cp1252", errors="replace"))
+                t = bytes(buf).decode("cp1252", errors="replace")
+            out.append(t)
+            if stats is not None and "\ufffd" in t:                  # 読めなかった文字の数（呼び出し側が、注意に書く）
+                stats["symbol"] = stats.get("symbol", 0) + t.count("\ufffd")
             buf.clear()
 
     stack, htmlrtf, skip, intag, uc, pending = [], False, False, False, 1, 0
@@ -380,9 +391,12 @@ def read_msg(path, result, Mail, Att, decode_bytes):
             result.warnings.append("本文は RTF 形式だけで、テキスト版・HTML 版がありません。このアプリは RTF の本文を読めないため、本文は空です。")
         elif m.html is None and rtf:
             raw = decompress_rtf(rtf)                    # Outlook は、書式つきの本文（HTML）を、圧縮した RTF の中に包んで持つ
-            html = extract_html(raw) if raw else None
+            st = {}
+            html = extract_html(raw, st) if raw else None
             if html:
                 m.html = html
+                if st.get("symbol"):
+                    result.warnings.append("本文に、読み取れない文字が %d 個あり、「�」にしています（Wingdings など、記号のフォントで書かれた箇条書きの記号などです）。" % st["symbol"])
         m.atts = msg._attachments(Att)
 
         cls = msg._text("", P_CLASS) or ""

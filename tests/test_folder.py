@@ -244,3 +244,16 @@ def test_出力先が深くて260文字を超えても_書ける(tmp_path):
     convert_cli.write_result(r, str(root), out, True, stem="資料")
     names = os.listdir("\\\\?\\" + os.path.join(out, "資料_files"))
     assert len(names) == 1 and names[0].endswith(".txt.md") and "~" in names[0]       # 長い名前は、短くして、識別用の文字を付ける
+
+
+def test_出典は_空白が2つ続く名前も_元のまま書き_読み戻せる(tmp_path):
+    import origin
+    root = tmp_path / "資料"
+    root.mkdir()
+    (root / "Re  次期 役員--案内.txt").write_text("本文です", encoding="utf-8")
+    r = convert(str(root), source_info=True, out_dir=str(tmp_path / "o"))
+    convert_cli.write_result(r, str(root), str(tmp_path / "o"), True, stem="資料")
+    doc = (tmp_path / "o" / "資料_files" / "Re  次期 役員--案内.txt.md").read_text(encoding="utf-8")
+    o = origin.parse(doc)
+    assert o["source"] == "Re  次期 役員--案内.txt" and o["path"] == str(root / "Re  次期 役員--案内.txt")
+    assert os.path.exists(o["path"]) and doc.count("-->") == 1

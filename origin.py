@@ -7,6 +7,7 @@ Handy Index などが、元の文書へ戻るために読む。表示には出�
       type（種類）/ url（貼り付けの出典の URL。取れたときだけ）/ title（貼り付けの表題）/ converted（変換の日時）/ converter
 """
 import os
+import re
 import time
 
 HEADER = "Handy Convert 出典"
@@ -14,7 +15,9 @@ SEP = " › "
 
 
 def _val(v):
-    return " ".join(str(v).split()).replace("--", "- -")
+    """コメントに書く値。改行だけを空白にして、空白の連続は残す（ファイル名の「Re  件名」のように、空白が 2 つ続く名前を、つぶさない）。
+    HTML のコメントには「--」が書けないので、「-&#45;」にして書く（読むときに、元に戻す）。"""
+    return re.sub(r"[\r\n\t\v\f]+", " ", str(v)).strip().replace("--", "-&#45;")
 
 
 def build(source, path=None, container=None, type=None, url=None, title=None, via=None):
@@ -34,7 +37,7 @@ def parse(markdown):
     for line in block:
         k, sep, v = line.partition(": ")
         if sep:
-            out[k.strip()] = v.strip()
+            out[k.strip()] = v.strip().replace("&#45;", "-")
     return out
 
 
@@ -69,7 +72,9 @@ def with_link(markdown, org, options, warnings=None):
     if not r:
         return markdown
     line, forced = r
-    if forced and warnings is not None:
+    if forced and isinstance(options.get("_abs_links"), list):
+        options["_abs_links"].append(1)                  # フォルダーのときは、文書ごとに注意を出さず、最後に 1 つにまとめる
+    elif forced and warnings is not None:
         warnings.append("原本へのリンクが、絶対パスになりました（原本と出力先のドライブが違うため、相対パスで書けません）。パスに利用者名などが入るので、公開する文書では、設定でリンクを切ってください。")
     lines = markdown.split("\n")
     for i, l in enumerate(lines):
