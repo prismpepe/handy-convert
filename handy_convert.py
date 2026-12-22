@@ -33,7 +33,7 @@ APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyConvert"
 REPO_URL = "https://github.com/prismpepe/handy-convert"
 MAX_PREVIEW = 400_000          # 画面に出す Markdown の最大文字数（書き出すファイルは全部）
-MAX_FILES = 500                # フォルダーのドロップで、一度に取り込む最大数
+MAX_FILES = 5000               # フォルダーのドロップ・選択で、一度に取り込む最大数（メールは、数百件を一度に落とすため）
 
 settings = runtime.Settings(APP_DIR)
 applog.configure(os.path.join(os.path.dirname(settings.path()), "HandyConvert.log"), True)
@@ -124,6 +124,9 @@ class Api:
         self._lock = threading.Lock()
         self._items = []          # [{path, name, kind, status, message, out, warnings, images, chars, ocr}]
         self._md = {}             # 添字 → プレビュー用の Markdown
+        self._rev = 0             # 項目が変わるたびに増える番号（poll が、変わった項目だけを返すため）
+        self._revs = []           # 項目ごとの、最後に変わったときの番号
+        self._struct = 0          # 項目の並び（数・順）が変わるたびに増える番号
         self._thread = None
         self._cancel = False
 
@@ -212,6 +215,7 @@ class Api:
                                     "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0,
                                     "chars": 0, "ocr": False})
                 added += 1
+            self._sync_revs(structure=bool(added))
             return {"added": added, "skipped": [{"path": p, "reason": r} for p, r in found["skipped"]],
                     "total": len(self._items)}
 
@@ -220,6 +224,7 @@ class Api:
             if self._running() or not (0 <= index < len(self._items)):
                 return False
             del self._items[index]
+            self._sync_revs(structure=True)
             self._md = {(k if k < index else k - 1): v for k, v in self._md.items() if k != index}   # 添字を詰める
             return True
 
@@ -228,6 +233,7 @@ class Api:
             if self._running():
                 return False
             self._items, self._md = [], {}
+            self._sync_revs(structure=True)
             return True
 
     # ----- 変換 -----
@@ -261,6 +267,8 @@ class Api:
                     return {"error": "保存先のフォルダーを作れませんでした: %s" % e}
             for i in todo:
                 self._items[i].update(status="wait", message="", out="", warnings=[], images=0, files=0, chars=0, ocr=False)
+                self._rev += 1
+                self._revs[i] = self._rev
                 self._md.pop(i, None)
             self._cancel = False
             self._thread = threading.Thread(target=self._work, args=(todo, opt), daemon=True)
@@ -272,9 +280,18 @@ class Api:
         self._cancel = True
         return True
 
+    def _sync_revs(self, structure=False):
+        """項目の並びが変わったとき（呼ぶ側が、_lock を持っている）。番号の表を、項目の数に合わせて、全部を「変わった」ことにする。"""
+        self._rev += 1
+        self._revs = [self._rev] * len(self._items)
+        if structure:
+            self._struct += 1
+
     def _set(self, i, **kw):
         with self._lock:
             self._items[i].update(kw)
+            self._rev += 1
+            self._revs[i] = self._rev
 
     def _work(self, todo, opt):
         for i in todo:
@@ -324,11 +341,16 @@ class Api:
                 ws.append("保存先も、一時フォルダーです。このファイルは、いずれ消えます。保存先を「指定のフォルダー」にして、もう一度、変換してください。")
         self._set(i, status="ok", out=out, warnings=ws, images=len(r.images) - files, files=files, chars=len(r.markdown))
 
-    def poll(self):
+    def poll(self, since=-1, struct=-1):
+        """いまの状況。since・struct に、前回の poll の rev・struct を渡すと、並びが同じなら、変わった項目だけを返す（数千件のとき、毎回、全件を送らない）。"""
         with self._lock:
             done = sum(1 for it in self._items if it["status"] in ("ok", "ng", "skip"))
-            return {"running": self._running(), "done": done, "total": len(self._items),
-                    "items": [dict(it) for it in self._items]}
+            r = {"running": self._running(), "done": done, "total": len(self._items), "rev": self._rev, "struct": self._struct}
+            if since is None or since < 0 or struct != self._struct:
+                r.update(full=True, items=[dict(it) for it in self._items])
+            else:
+                r.update(full=False, changed={str(i): dict(it) for i, it in enumerate(self._items) if self._revs[i] > since})
+            return r
 
     def save_pasted(self, markdown, filename="", title="", used="", html=""):
         """貼り付けから整えた Markdown を、名前を付けて保存する。ファイルの先頭には、出典（クリップボード・日時・種類。取れれば URL・表題）を、コメントで書く。

@@ -175,7 +175,7 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-let items = [], sel = -1, polling = null, api = null, prefs = {};
+let items = [], sel = -1, polling = null, api = null, prefs = {}, pollRev = -1, pollStruct = -1;
 const STATUS = { wait: '待機', run: '変換中', ok: '完了', ng: '失敗', skip: '飛ばした' };
 
 function setStatus(msg, warn) { const s = $('status'); s.textContent = msg || ''; s.className = warn ? 'warn' : ''; }
@@ -197,8 +197,11 @@ async function addResult(r) {
 }
 
 async function refresh() {
-  const p = await api.poll();
-  items = p.items;
+  const p = await api.poll(pollRev, pollStruct);          // 並びが同じなら、変わった項目だけが届く（数千件のとき、毎回、全件を送らない）
+  if (p.full) items = p.items;
+  else for (const k in p.changed) items[+k] = p.changed[k];
+  pollRev = p.rev; pollStruct = p.struct;
+  p.items = items;
   render(p);
   return p;
 }

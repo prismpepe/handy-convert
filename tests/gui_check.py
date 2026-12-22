@@ -273,6 +273,25 @@ def run():
     time.sleep(.5)
     check('一覧を空にすると、使い方に戻る', (js("document.querySelectorAll('#list .row').length"), js("document.getElementById('welcome').hidden")), (0, False))
 
+    # ---- 数千件を一度に（メールの大量ドロップ）。一覧の表示と、変換中の更新が、重くならない ----
+    big = os.path.join(work, 'big'); os.makedirs(big)
+    for k in range(3000):
+        with open(os.path.join(big, 'メール%04d.txt' % k), 'w', encoding='utf-8') as f:
+            f.write('本文 %d\n' % k)
+    js("document.getElementById('btnClear').click(); document.getElementById('folderMode').value = 'each'; null"); time.sleep(.5)
+    t0 = time.time()
+    js("handleDrop(%s); null" % _json.dumps([big]))
+    wait("document.querySelectorAll('#list .row').length >= 3000", 60)
+    check('3000 件のフォルダーを落とすと、3000 件が並ぶ（%.1f 秒）' % (time.time() - t0), js("document.querySelectorAll('#list .row').length"), 3000)
+    check('その時間は 10 秒以内', time.time() - t0 < 10, True)
+    js("document.querySelector('input[name=out][value=dir]').checked = true; document.getElementById('outdir').value = %s; null" % _json.dumps(os.path.join(work, 'bigout')))
+    t0 = time.time()
+    js("document.getElementById('btnGo').click(); null")
+    wait("document.getElementById('status').textContent.includes('変換が終わりました')", 120)
+    check('3000 件の変換が終わる（%.1f 秒）' % (time.time() - t0), js("document.getElementById('status').textContent.includes('完了 3000 件')"), True)
+    check('3000 件の変換が 60 秒以内', time.time() - t0 < 60, True)
+    js("document.getElementById('btnClear').click(); null"); time.sleep(.5)
+
     # ---- 設定の保存 ----
     prefs = api.get_prefs()
     check('設定が保存される（保存先・同名の扱い・本文だけ）', (prefs.get('exists'), prefs.get('main_only'), prefs.get('out_mode')), ('overwrite', True, 'dir'))
