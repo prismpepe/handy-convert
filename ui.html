@@ -35,6 +35,12 @@ select, input[type=text] { background: var(--bg); border: 1px solid var(--border
 #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--fg); }
 #drop .big { font-size: 16px; font-weight: 600; color: var(--fg); }
 #drop.pickmode { border-style: solid; }
+.grp { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+.grp .gh { font-size: 12px; font-weight: 700; color: var(--muted); margin: 2px 0; }
+.grp .gn { font-weight: 400; margin-left: 6px; }
+.gtoggle { font-size: 12.5px; margin-top: 6px; }
+.gtoggle a { color: var(--muted); text-decoration: none; }
+.gtoggle a:hover { text-decoration: underline; }
 #drop .roots2 { font-size: 12.5px; margin-top: 6px; line-height: 1.6; }
 #drop .btns { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
 #kinds { font-size: 12px; margin-top: 6px; }
@@ -114,21 +120,31 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
     </fieldset>
     <fieldset>
       <legend>変換の設定</legend>
-      <div class="line" title="フォルダー（ドロップ、または「フォルダーを選ぶ」）を変換するときのやり方です。階層ごとに目次（フォルダー名.md）を作ると、元のフォルダーの構成と、元のファイルへのリンクが残ります"><span>フォルダーのとき</span>
-        <select id="folderMode"><option value="index">階層ごとに、目次をつけて変換する</option><option value="each">中のファイルを、1 つずつ変換する</option></select></div>
       <div class="line"><span>同じ名前があるとき</span>
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
-      <label title="メール（.eml）の添付ファイルを、原本のまま「…_attachments」フォルダーへ取り出し、Markdown からリンクします。Markdown には変換しません。実行できる形式（.exe など）は取り出しません"><input type="checkbox" id="attachments" checked> メールの添付ファイルを取り出す</label>
+      <label title="変換で欠けたもの・推測したものの注意を、変換した Markdown に、HTML のコメントで残します（メールは添付の一覧の直下、zip は目次の表の直下、単独の文書は最初の見出しの直後）（画面には表示されず、検索の対象にもなりません。Markdown の元の文字を見れば、あとから確かめられます）。外すと、画面にだけ出ます"><input type="checkbox" id="notesOn" checked> 注意を、Markdown にコメントで残す</label>
       <label class="pickonly" title="変換した文書の先頭（最初の見出しの下）に、元のファイルへのリンクの行（原本: …）を書きます。Viewer や Editor で、そのままクリックして、元の文書を開けます。書き方は、出力先と同じドライブなら、相対パス（`../原本/請求書.pdf` のように、利用者名などが入りません）です。ドライブが違うと、相対では書けないので、絶対パスで書いて、注意を出します。クラウドの AI チャットなどに渡すときは、切ってください。zip・メールの中の文書には、書きません"><input type="checkbox" id="srcLink" checked> 文書の先頭に、原本へのリンクを書く（相対パス）</label>
       <label class="pickonly" title="変換した Markdown の先頭に、出典（元のファイル名・フルパス・種類・変換の日時、メール・zip の中なら入れ物の名前）を、HTML のコメントで書いています（表示されず、Handy Index が、元の文書へ戻るのに使います）。元のフルパスには、利用者名などが入るので、変換結果を他人に渡すときは、これを入れて、パスを書かないようにできます"><input type="checkbox" id="srcNoPath"> 出典に、元のフルパスを書かない</label>
-      <label title="変換で欠けたもの・推測したものの注意を、変換した Markdown に、HTML のコメントで残します（メールは添付の一覧の直下、zip は目次の表の直下、単独の文書は最初の見出しの直後）（画面には表示されず、検索の対象にもなりません。Markdown の元の文字を見れば、あとから確かめられます）。外すと、画面にだけ出ます"><input type="checkbox" id="notesOn" checked> 注意を、Markdown にコメントで残す</label>
+      <div class="grp" id="gFolder" data-g="folder" hidden><div class="gh">フォルダーの設定<span class="gn"></span></div>
+      <div class="line" title="フォルダー（ドロップ、または「フォルダーを選ぶ」）を変換するときのやり方です。階層ごとに目次（フォルダー名.md）を作ると、元のフォルダーの構成と、元のファイルへのリンクが残ります"><span>フォルダーのとき</span>
+        <select id="folderMode"><option value="index">階層ごとに、目次をつけて変換する</option><option value="each">中のファイルを、1 つずつ変換する</option></select></div>
+      </div>
+      <div class="grp" id="gMail" data-g="mail" hidden><div class="gh">メールの設定<span class="gn"></span></div>
+      <label title="メール（.eml）の添付ファイルを、原本のまま「…_attachments」フォルダーへ取り出し、Markdown からリンクします。Markdown には変換しません。実行できる形式（.exe など）は取り出しません"><input type="checkbox" id="attachments" checked> メールの添付ファイルを取り出す</label>
       <label title="メールの添付ファイルを、Markdown にも変換します（Word・Excel・PDF などと、zip の中身。原本は、上の設定どおりに取り出します）。変換できないもの（スキャン PDF など）は、原本のまま残し、注意に出します。時間がかかることがあります"><input type="checkbox" id="mailAttachMd"> メールの添付ファイルも Markdown にする（zip の中も）</label>
+      <label title="メール（.eml / .msg）に、書式つき（HTML）の本文があるとき、それを Markdown にします（太字・表・リンクが生きます）。外すと、テキスト版の本文を使います"><input type="checkbox" id="mailHtml" checked> メールは、書式つき（HTML）の本文を使う</label>
+      </div>
+      <div class="grp" id="gZip" data-g="zip" hidden><div class="gh">zip の設定<span class="gn"></span></div>
       <div class="line"><span title="zip の中の zip、メールに添付されたメールを、どこまで開くか。最上位の zip を 1 段目と数えます">入れ子を開く段数</span>
         <select id="archiveDepth"><option value="1">1 段</option><option value="2" selected>2 段</option><option value="3">3 段</option></select></div>
       <label title="zip を変換するとき、変換できたファイルの原本も、「…_files」フォルダーへ置きます（容量が増えます）。変換できなかったものは、いつも原本を置きます"><input type="checkbox" id="archiveOriginals"> zip の中は、変換できたものの原本も置く</label>
-      <label title="メール（.eml / .msg）に、書式つき（HTML）の本文があるとき、それを Markdown にします（太字・表・リンクが生きます）。外すと、テキスト版の本文を使います"><input type="checkbox" id="mailHtml" checked> メールは、書式つき（HTML）の本文を使う</label>
+      </div>
+      <div class="grp" id="gHtml" data-g="html" hidden><div class="gh">HTML の設定<span class="gn"></span></div>
       <label title="HTML の main / article の本文だけにします（メニュー・フッターなどを省きたいとき）"><input type="checkbox" id="mainOnly"> HTML は本文だけにする</label>
+      </div>
+      <div id="gToggle" class="gtoggle" hidden><a href="#" id="gToggleLink"></a></div>
+      <div id="gHidden" class="gtoggle" hidden><a href="#" id="gHiddenLink"></a></div>
     </fieldset>
     <div id="prog"><div id="progbar"></div></div>
     <div class="line"><button class="primary" id="btnGo" disabled>変換する</button><button id="btnStop" hidden>中止</button><span id="count" style="color:var(--muted);font-size:13px"></span></div>
@@ -221,6 +237,39 @@ async function refresh() {
   return p;
 }
 
+// ---- 設定の出し分け: いまのタブの一覧にある種類の設定だけを出す（共通の設定は、いつも出す）
+let forceAll = false;
+const GROUPS = { folder: 'フォルダー', mail: 'メール', zip: 'zip', html: 'HTML' };
+function curMine() { return items.filter(it => (it.via || 'pick') === curVia()); }
+function groupCounts(mine) {
+  const c = { folder: 0, mail: 0, zip: 0, html: 0 };
+  for (const it of mine) { if (it.kind === 'フォルダー') c.folder++; for (const k in (it.types || {})) c[k] += it.types[k]; }
+  return c;
+}
+function hiddenNonDefault(k) {      // 隠れているグループで、初期値と違う設定（知らせるため）
+  const a = [];
+  if (k === 'mail') { if (!$('attachments').checked) a.push('添付を取り出さない'); if ($('mailAttachMd').checked) a.push('添付も Markdown にする'); if (!$('mailHtml').checked) a.push('書式なしの本文を使う'); }
+  if (k === 'zip') { if ($('archiveDepth').value !== '2') a.push('入れ子 ' + $('archiveDepth').value + ' 段'); if ($('archiveOriginals').checked) a.push('原本も置く'); }
+  if (k === 'html') { if ($('mainOnly').checked) a.push('本文だけにする'); }
+  if (k === 'folder') { if ($('folderMode').value === 'each') a.push('1 つずつ変換する'); }
+  return a;
+}
+function updateGroups() {
+  const mine = curMine(), c = groupCounts(mine), hid = [];
+  for (const g of document.querySelectorAll('.grp')) {
+    const k = g.dataset.g, vis = forceAll || c[k] > 0;
+    g.hidden = !vis;
+    g.querySelector('.gn').textContent = c[k] ? '（' + c[k] + ' 件）' : '';
+    if (!vis) { const d = hiddenNonDefault(k); if (d.length) hid.push(GROUPS[k] + '＝' + d.join('・')); }
+  }
+  $('gToggle').hidden = !(mine.length === 0 || forceAll);
+  $('gToggleLink').textContent = forceAll ? '種類別の設定を閉じる ▾' : '種類別の設定を開く ▸（' + Object.values(GROUPS).join('・') + '）';
+  $('gHidden').hidden = !hid.length || forceAll;
+  $('gHiddenLink').textContent = hid.length ? 'ほかの設定（いまの一覧には無い種類）: ' + hid.join('／') : '';
+}
+$('gToggleLink').onclick = e => { e.preventDefault(); forceAll = !forceAll; updateGroups(); };
+$('gHiddenLink').onclick = e => { e.preventDefault(); forceAll = true; updateGroups(); };
+
 function statusOf(it) {
   if (it.status === 'ok' && it.warnings.length) return ['完了・注意', 'warn'];
   return [STATUS[it.status] || '', it.status];
@@ -253,6 +302,7 @@ function render(p) {
   $('btnGo').disabled = p.running || !todo;
   $('btnGo').textContent = mine.some(it => it.status === 'ok') && todo ? '残りを変換する' : '変換する';
   $('btnStop').hidden = !p.running;
+  updateGroups();
   $('btnClear').disabled = p.running;
   $('btnPick').disabled = p.running; $('btnPickDir').disabled = p.running;
   $('prog').classList.toggle('on', p.running);
@@ -312,7 +362,7 @@ $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
 };
-for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml, #mailAttachMd, #archiveDepth, #folderMode, #archiveOriginals, #notesOn, #srcNoPath, #srcLink')) el.onchange = savePrefs;
+for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly, #bullets, #attachments, #mailHtml, #mailAttachMd, #archiveDepth, #folderMode, #archiveOriginals, #notesOn, #srcNoPath, #srcLink')) el.onchange = () => { savePrefs(); updateGroups(); };
 
 $('btnGo').onclick = async () => {
   const o = outOptions();

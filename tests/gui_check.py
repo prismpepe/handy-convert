@@ -298,6 +298,27 @@ def run():
     check('3000 件の変換が 60 秒以内', time.time() - t0 < 60, True)
     js("document.getElementById('btnClear').click(); document.getElementById('tabFiles').click(); null"); time.sleep(.5)
 
+    # ---- 設定の出し分け（一覧にある種類の設定だけを出す）----
+    def groups():
+        return js("Array.from(document.querySelectorAll('.grp')).filter(g => !g.hidden).map(g => g.dataset.g).sort().join(',')")
+    js("document.getElementById('tabFiles').click(); document.getElementById('btnClear').click(); document.getElementById('mainOnly').checked = false; null"); time.sleep(.5)
+    check('一覧が空: 種類別の設定は隠れ、開くリンクだけが出る', (groups(), js("!document.getElementById('gToggle').hidden")), ('', True))
+    js("document.getElementById('gToggleLink').click(); null"); time.sleep(.2)
+    check('開くと、すべての種類の設定が出る', groups(), 'folder,html,mail,zip')
+    js("document.getElementById('gToggleLink').click(); null"); time.sleep(.2)
+    mix = os.path.join(work, 'mix'); os.makedirs(os.path.join(mix, 'sub'), exist_ok=True)
+    for n in ('x.eml', os.path.join('sub', 'y.msg'), 'z.zip'):
+        open(os.path.join(mix, n), 'wb').write(b'x')
+    js("(async () => { await api.add_paths(%s, 'index', 'pick'); await refresh(); })(); null" % _json.dumps([mix])); time.sleep(.8)
+    check('メールと zip の入ったフォルダー: フォルダー・メール・zip の設定が出る（HTML は出ない）', groups(), 'folder,mail,zip')
+    check('　見出しに件数が付く', js("document.querySelector('#gMail .gn').textContent"), '（2 件）')
+    js("document.getElementById('mainOnly').checked = true; document.getElementById('mainOnly').dispatchEvent(new Event('change')); null"); time.sleep(.3)
+    check('隠れている HTML の設定が初期値と違うと、薄い 1 行で知らせる', js("!document.getElementById('gHidden').hidden && document.getElementById('gHiddenLink').textContent.includes('HTML＝本文だけにする')"), True)
+    js("document.getElementById('mainOnly').checked = false; document.getElementById('mainOnly').dispatchEvent(new Event('change')); document.getElementById('btnClear').click(); null"); time.sleep(.4)
+    js("document.getElementById('folderMode').value = 'index'; document.getElementById('folderMode').dispatchEvent(new Event('change')); null"); time.sleep(.3)      # 前の試験が「1 つずつ」にしたままなので、初期値に戻す
+    check('初期値のままなら、知らせは出ない', js("document.getElementById('gHidden').hidden"), True)
+    js("document.getElementById('mainOnly').checked = true; document.getElementById('mainOnly').dispatchEvent(new Event('change')); null"); time.sleep(.3)      # 後の「設定の保存」の確認のために、元に戻して保存する
+
     # ---- 設定の保存 ----
     prefs = api.get_prefs()
     check('設定が保存される（保存先・同名の扱い・本文だけ）', (prefs.get('exists'), prefs.get('main_only'), prefs.get('out_mode')), ('overwrite', True, 'dir'))

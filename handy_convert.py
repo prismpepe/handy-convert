@@ -43,6 +43,29 @@ KIND_LABEL = {"html": "HTML", "mhtml": "MHTML", "mail": "メール", "docx": "Wo
               "legacy": "旧Office", "table": "表", "json": "JSON", "ipynb": "Jupyter", "text": "テキスト"}
 
 
+_TYPE_OF_KIND = {"mail": "mail", "archive": "zip", "html": "html", "mhtml": "html"}
+
+
+def types_of(path, limit=20000):
+    """設定の出し分け用: 項目に含まれる種類の数 {"mail": n, "zip": n, "html": n}。ファイルは自分自身、フォルダーは、中を拡張子だけで数える（開かない。limit 個まで）。"""
+    out = {}
+    if os.path.isdir(path):
+        seen = 0
+        for root, dirs, names in os.walk(path):
+            for n in names:
+                t = _TYPE_OF_KIND.get(kind_of(n))
+                if t:
+                    out[t] = out.get(t, 0) + 1
+                seen += 1
+                if seen >= limit:
+                    return out
+    else:
+        t = _TYPE_OF_KIND.get(kind_of(path))
+        if t:
+            out[t] = 1
+    return out
+
+
 def resource_path(name):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
@@ -208,13 +231,13 @@ class Api:
                 if os.path.normcase(os.path.abspath(p)) in have:
                     continue
                 self._items.append({"path": os.path.normpath(p), "name": os.path.basename(os.path.normpath(p)), "kind": "フォルダー",
-                                    "via": via, "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0, "chars": 0, "ocr": False})
+                                    "via": via, "types": types_of(p), "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0, "chars": 0, "ocr": False})
                 added += 1
             for p in found["files"]:
                 if os.path.normcase(os.path.abspath(p)) in have:
                     continue
                 self._items.append({"path": p, "name": os.path.basename(p), "kind": KIND_LABEL.get(kind_of(p), ""),
-                                    "via": via, "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0,
+                                    "via": via, "types": types_of(p), "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0,
                                     "chars": 0, "ocr": False})
                 added += 1
             self._sync_revs(structure=bool(added))
