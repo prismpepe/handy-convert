@@ -259,11 +259,25 @@ def test_出典は_空白が2つ続く名前も_元のまま書き_読み戻せ�
     assert os.path.exists(o["path"]) and doc.count("-->") == 1
 
 
-def test_一時フォルダーのファイルは_原本リンクも出典の元のパスも書かない(tmp_path):
+def test_ドロップのタブで足したものは_原本リンクも出典の元のパスも書かず_保存先が必要(tmp_path):
     import handy_convert
     f = tmp_path / "メール.txt"
     f.write_text("本文", encoding="utf-8")
-    assert handy_convert.is_temp_path(str(f))                                    # pytest の tmp_path は、一時フォルダーの中
-    assert not handy_convert.is_temp_path(r"F:\資料\メール.txt")
-    r = convert(str(f), source_info=True, source_path=False, out_dir=str(tmp_path))
-    assert "原本:" not in r.markdown and "path:" not in r.markdown.split("-->")[0]
+    a = handy_convert.Api()
+    assert a.add_paths([str(f)], "each", "drop")["added"] == 1
+    assert a.add_paths([str(f)], "each", "pick")["added"] == 1                    # 同じファイルでも、タブが違えば、別の項目（リンクの有無が違う）
+    assert "保存先" in a.start({"out_dir": ""}, "drop")["error"]                  # ドロップは、元の場所が分からないので、保存先が必要
+    out = tmp_path / "出力"
+    assert a.start({"out_dir": str(out), "exists": "overwrite"}, "drop")["started"] == 1       # 変換するのは、そのタブの分だけ
+    import time
+    while a._running():
+        time.sleep(0.1)
+    d = (out / "メール.md").read_text(encoding="utf-8")
+    assert "原本:" not in d and "path: " not in d.split("-->")[0] and "source: メール.txt" in d
+    assert a.start({"out_dir": str(tmp_path / "出力2"), "exists": "overwrite"}, "pick")["started"] == 1
+    while a._running():
+        time.sleep(0.1)
+    p = (tmp_path / "出力2" / "メール.md").read_text(encoding="utf-8")
+    assert "原本: [メール.txt](" in p and "path: " in p.split("-->")[0]                    # 選んだものには、リンクが付く
+    a.clear_items("drop")
+    assert [i["via"] for i in a.poll()["items"]] == ["pick"]

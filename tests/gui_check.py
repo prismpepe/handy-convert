@@ -18,8 +18,6 @@ os.environ['APPDATA'] = tempfile.mkdtemp(prefix='hc_appdata_')
 import webview
 import handy_convert as app
 import handy_core.nodialog  # noqa: F401  OS のダイアログを出さない
-_REAL_IS_TEMP = app.is_temp_path
-app.is_temp_path = lambda p: False                 # 試験の材料は一時フォルダーにあるので、ふつうのファイルとして扱う（一時ファイルの扱いは、下で別に確かめる）
 from test_convert import make_pdf, make_table_pdf, grid
 import conftest
 
@@ -108,6 +106,7 @@ def run():
     check('対応形式が、画面に出ている', js("document.getElementById('kinds').textContent.includes('.pdf')"), True)
 
     # ---- ドロップ（フォルダーごと）。対応外は取り込まず、知らせる ----
+    js("document.getElementById('tabDrop').click(); null"); time.sleep(.3)             # ドロップは「ドロップ」タブで受ける
     js("document.getElementById('folderMode').value = 'each'; null")       # 「中のファイルを 1 つずつ」の設定で（フォルダーを目次つきで変換する動きは、gui_check_folder.py）
     js("handleDrop(%s); null" % _json.dumps([src]))
     time.sleep(.8)
@@ -157,6 +156,7 @@ def run():
     check('HTML: 全体を変換した知らせ（本文だけの案内つき）', js("document.getElementById('notes').textContent.includes('本文だけ')"), True)
     check('HTML: nav も入っている（本文だけにしていない）', js("document.getElementById('preview').value.includes('メニュー')"), True)
 
+    js("document.getElementById('tabFiles').click(); document.querySelector('input[name=out][value=dir]').checked = true; null"); time.sleep(.3)      # ここから先は「ファイル・フォルダー」タブ（選んだものには、原本リンクが付く）
     # ---- 同名があるとき: 別名で保存 → 上書き → 飛ばす ----
     def rerun(exists, main_only=False):
         js("document.getElementById('exists').value = %r; document.getElementById('mainOnly').checked = %s; null" % (exists, 'true' if main_only else 'false'))
@@ -181,14 +181,19 @@ def run():
     check('出典: 変換した Markdown の先頭に、出典（元の名前・フルパス・種類）のコメントがある',
           (head.startswith('<!-- Handy Convert 出典'), 'source: a.html' in head, 'path: ' in head, 'type: HTML' in head), (True, True, True, True))
     check('出典: 「元のフルパスを書かない」は、既定ではオフ', js("document.getElementById('srcNoPath').checked"), False)
-    # 一時フォルダーのファイル（Outlook などからの直接ドロップ）: 原本リンクと出典の元のパスを書かず、画面に知らせる
-    app.is_temp_path = _REAL_IS_TEMP
-    rerun('overwrite', main_only=True)
+    # 「ドロップ」タブで足したものには、原本リンクも出典の元のパスも書かない
+    n_pick = js("document.querySelectorAll('#list .row').length")
+    js("document.getElementById('tabDrop').click(); null"); time.sleep(.4)
+    check('「ドロップ」タブ: 保存先は指定のフォルダーだけで、リンクの設定は隠れる', (js("document.getElementById('outSameLbl').hidden"), js("Array.from(document.querySelectorAll('.pickonly')).every(e => e.hidden)")), (True, True))
+    js("document.getElementById('btnClear').click(); null"); time.sleep(.3)
+    js("(async () => { await api.add_paths(%s, 'each', 'drop'); await refresh(); })(); null" % _json.dumps([os.path.join(src, 'a.html')])); time.sleep(.6)
+    js("document.getElementById('btnGo').click(); null"); wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60); time.sleep(.5)
     head2 = open(os.path.join(out, 'a.md'), encoding='utf-8').read()[:400]
-    notes = '|'.join('|'.join(i.get('warnings') or []) for i in api.poll()['items'])
-    check('一時フォルダーのファイル: 出典に元のパスを書かず、原本リンクも付けない', ('source: a.html' in head2, 'path: ' in head2, '原本:' in head2), (True, False, False))
-    check('一時フォルダーのファイル: 注意に、理由が出る', 'いったんファイルとして保存' in notes, True)
-    app.is_temp_path = lambda p: False
+    check('ドロップのタブ: 出典に元のパスを書かず、原本リンクも付けない', ('source: a.html' in head2, 'path: ' in head2, '原本:' in head2), (True, False, False))
+    js("document.getElementById('tabFiles').click(); null"); time.sleep(.3)
+    check('「ファイル・フォルダー」タブに戻ると、ドロップの分は並ばない', js("document.querySelectorAll('#list .row').length"), n_pick)
+    js("handleDrop(%s); null" % _json.dumps([os.path.join(src, 'a.html')])); time.sleep(.4)
+    check('「ファイル・フォルダー」タブでのドロップは、受け付けず、案内が出る', (js("document.querySelectorAll('#list .row').length"), js("document.getElementById('status').textContent.includes('「ドロップ」タブ')")), (n_pick, True))
 
     # ---- 元が .md: 元と同じ場所に「上書きする」でも、元は壊さず「名前.md.md」に書く ----
     same = os.path.join(work, 'same'); os.makedirs(same, exist_ok=True)
@@ -278,7 +283,7 @@ def run():
     for k in range(3000):
         with open(os.path.join(big, 'メール%04d.txt' % k), 'w', encoding='utf-8') as f:
             f.write('本文 %d\n' % k)
-    js("document.getElementById('btnClear').click(); document.getElementById('folderMode').value = 'each'; null"); time.sleep(.5)
+    js("document.getElementById('tabDrop').click(); document.getElementById('btnClear').click(); document.getElementById('folderMode').value = 'each'; null"); time.sleep(.5)
     t0 = time.time()
     js("handleDrop(%s); null" % _json.dumps([big]))
     wait("document.querySelectorAll('#list .row').length >= 3000", 60)
@@ -290,7 +295,7 @@ def run():
     wait("document.getElementById('status').textContent.includes('変換が終わりました')", 120)
     check('3000 件の変換が終わる（%.1f 秒）' % (time.time() - t0), js("document.getElementById('status').textContent.includes('完了 3000 件')"), True)
     check('3000 件の変換が 60 秒以内', time.time() - t0 < 60, True)
-    js("document.getElementById('btnClear').click(); null"); time.sleep(.5)
+    js("document.getElementById('btnClear').click(); document.getElementById('tabFiles').click(); null"); time.sleep(.5)
 
     # ---- 設定の保存 ----
     prefs = api.get_prefs()

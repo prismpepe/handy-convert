@@ -191,8 +191,10 @@ class Api:
     def pick_folder(self):
         return {"path": dialogs.pick_folder(None) or ""}
 
-    def add_paths(self, paths, folder_mode=None):
-        """ファイル・フォルダーを一覧へ足す。実行中は足さない。足したものと、取り込めなかったものを返す。"""
+    def add_paths(self, paths, folder_mode=None, via="pick"):
+        """ファイル・フォルダーを一覧へ足す。実行中は足さない。足したものと、取り込めなかったものを返す。
+        via: pick（「ファイル・フォルダー」タブで選んだもの。原本へのリンクが付く）／ drop（「ドロップ」タブ。リンクは付かない）。"""
+        via = "drop" if via == "drop" else "pick"
         with self._lock:
             if self._running():
                 return {"error": "変換中は、ファイルを足せません。"}
@@ -200,19 +202,19 @@ class Api:
             paths = [str(p) for p in (paths or [])]
             dirs = [p for p in paths if mode == "index" and os.path.isdir(p)]          # フォルダーは、1 つの項目（zip と同じ。目次つきで、階層を保って変換する）
             found = expand_paths([p for p in paths if p not in dirs])
-            have = {os.path.normcase(os.path.abspath(i["path"])) for i in self._items}
+            have = {os.path.normcase(os.path.abspath(i["path"])) for i in self._items if i.get("via", "pick") == via}
             added = 0
             for p in dirs:
                 if os.path.normcase(os.path.abspath(p)) in have:
                     continue
                 self._items.append({"path": os.path.normpath(p), "name": os.path.basename(os.path.normpath(p)), "kind": "フォルダー",
-                                    "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0, "chars": 0, "ocr": False})
+                                    "via": via, "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0, "chars": 0, "ocr": False})
                 added += 1
             for p in found["files"]:
                 if os.path.normcase(os.path.abspath(p)) in have:
                     continue
                 self._items.append({"path": p, "name": os.path.basename(p), "kind": KIND_LABEL.get(kind_of(p), ""),
-                                    "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0,
+                                    "via": via, "status": "wait", "message": "", "out": "", "warnings": [], "images": 0, "files": 0,
                                     "chars": 0, "ocr": False})
                 added += 1
             self._sync_revs(structure=bool(added))
@@ -228,11 +230,17 @@ class Api:
             self._md = {(k if k < index else k - 1): v for k, v in self._md.items() if k != index}   # 添字を詰める
             return True
 
-    def clear_items(self):
+    def clear_items(self, via=None):
+        """一覧を空にする。via（pick / drop）を渡すと、そのタブの分だけ。"""
         with self._lock:
             if self._running():
                 return False
-            self._items, self._md = [], {}
+            if via in ("pick", "drop"):
+                keep = [(i, it) for i, it in enumerate(self._items) if it.get("via", "pick") != via]
+                self._md = {n: self._md[i] for n, (i, it) in enumerate(keep) if i in self._md}
+                self._items = [it for i, it in keep]
+            else:
+                self._items, self._md = [], {}
             self._sync_revs(structure=True)
             return True
 
@@ -240,14 +248,17 @@ class Api:
     def _running(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, options):
+    def start(self, options, via="pick"):
         """一覧の、まだ変換していないものを変換する。options: out_dir（空なら元の場所）・exists・main_only・bullets・attachments・mail_html。"""
         with self._lock:
             if self._running():
                 return {"error": "変換中です。"}
-            todo = [i for i, it in enumerate(self._items) if it["status"] in ("wait", "ng", "skip")]
+            via = "drop" if via == "drop" else "pick"
+            todo = [i for i, it in enumerate(self._items) if it["status"] in ("wait", "ng", "skip") and it.get("via", "pick") == via]
             if not todo:
                 return {"error": "変換するファイルがありません。"}
+            if via == "drop" and not str((options or {}).get("out_dir") or ""):
+                return {"error": "ドロップしたものは、保存先のフォルダーを指定してください（元の場所が分からないため）。"}
             opt = {"out_dir": str((options or {}).get("out_dir") or ""),
                    "exists": (options or {}).get("exists") if (options or {}).get("exists") in ("rename", "overwrite", "skip") else "rename",
                    "main_only": bool((options or {}).get("main_only")),
@@ -310,17 +321,17 @@ class Api:
 
     def _convert_one(self, i, opt):
         src = self._items[i]["path"]
+        dropped = self._items[i].get("via") == "drop"       # ドロップしたものには、原本へのリンクも、出典の元のパスも、書かない
         out_dir = opt["out_dir"] or os.path.dirname(os.path.abspath(src))
         base = convert_cli.default_stem(src)
         if opt["exists"] == "skip" and os.path.exists(os.path.join(out_dir, base + ".md")):
             self._set(i, status="skip", message="同名の .md がすでにあるので、飛ばしました")
             return
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
-        temp = is_temp_path(src)
         try:
             r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"],
                         mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"], notes=opt["notes"],
-                        source_info=True, source_path=opt["source_path"] and not temp, source_link=opt["source_link"], out_dir=out_dir)
+                        source_info=True, source_path=opt["source_path"] and not dropped, source_link=opt["source_link"] and not dropped, out_dir=out_dir)
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
@@ -335,10 +346,6 @@ class Api:
             self._md[i] = r.markdown
         files = sum(1 for k in r.images if "_attachments/" in k or "_files/" in k)      # メールの添付・zip の中身。画像とは数えない
         ws = list(r.warnings)
-        if temp:
-            ws.append(TEMP_NOTICE)
-            if is_temp_path(out_dir):
-                ws.append("保存先も、一時フォルダーです。このファイルは、いずれ消えます。保存先を「指定のフォルダー」にして、もう一度、変換してください。")
         self._set(i, status="ok", out=out, warnings=ws, images=len(r.images) - files, files=files, chars=len(r.markdown))
 
     def poll(self, since=-1, struct=-1):
@@ -422,26 +429,6 @@ class Api:
 def build_html():
     with open(resource_path("ui.html"), encoding="utf-8") as f:
         return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME)
-
-
-def is_temp_path(path):
-    """一時フォルダーの中のファイルか。Outlook などから直接ドロップすると、実ファイルは一時フォルダーへ作られ、いずれ消える
-    （原本の場所として、記録しても、役に立たない）。"""
-    import tempfile
-    try:
-        p = os.path.normcase(os.path.abspath(path))
-        for t in {tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", "")}:
-            if t:
-                t = os.path.normcase(os.path.abspath(t)).rstrip("\\/") + os.sep
-                if p.startswith(t):
-                    return True
-    except (OSError, ValueError):
-        pass
-    return False
-
-
-TEMP_NOTICE = ("一時フォルダーのファイル（Outlook などから、直接ドロップしたもの）なので、原本へのリンクと、出典の元のパスは、書いていません。"
-               "リンクが必要なときは、いったんファイルとして保存してから、変換してください。")
 
 
 def dropped_paths_robust(event):

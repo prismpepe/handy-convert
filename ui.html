@@ -34,6 +34,8 @@ select, input[type=text] { background: var(--bg); border: 1px solid var(--border
 #drop { border: 2px dashed var(--border); border-radius: 10px; padding: 14px 10px; text-align: center; color: var(--muted); background: var(--panel); }
 #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--fg); }
 #drop .big { font-size: 16px; font-weight: 600; color: var(--fg); }
+#drop.pickmode { border-style: solid; }
+#drop .roots2 { font-size: 12.5px; margin-top: 6px; line-height: 1.6; }
 #drop .btns { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
 #kinds { font-size: 12px; margin-top: 6px; }
 #list { flex: 1; min-height: 120px; border: 1px solid var(--border); border-radius: 8px; overflow: auto; background: var(--bg); }
@@ -83,21 +85,29 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
   <button id="btnAbout">このアプリについて</button>
 </div>
 <div id="tabs">
-  <button class="tab sel" id="tabFiles" data-tab="files">ファイルから変換</button>
-  <button class="tab" id="tabPaste" data-tab="paste">クリップボードから変換</button>
+  <button class="tab sel" id="tabFiles" data-tab="files" title="元の場所にあるファイル・フォルダーを選んで変換します。原本へのリンクが付きます">ファイル・フォルダー</button>
+  <button class="tab" id="tabDrop" data-tab="drop" title="Outlook のメールなどを、ドロップして変換します。原本へのリンクは付きません">ドロップ</button>
+  <button class="tab" id="tabPaste" data-tab="paste">クリップボード</button>
 </div>
 <div id="main">
   <div id="left">
     <div id="drop">
-      <div class="big">ここに文書をドロップ</div>
-      <div>複数のファイルも、フォルダーも、まとめてドロップできます</div>
-      <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnPickDir" title="フォルダーを選んで、変換します（Ctrl キー・Shift キーで、複数のフォルダーを、まとめて選べます。下の「フォルダーを変換するとき」の設定に従います）">フォルダーを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
+      <div id="dropBox">
+        <div class="big">ここに文書をドロップ</div>
+        <div>複数のファイルも、フォルダーも、まとめてドロップできます</div>
+        <div class="roots2">Outlook のメールなど、ファイルとして保存していないものに使います。<b>原本へのリンクは付きません</b>（リンクが必要なときは、「ファイル・フォルダー」を使ってください）</div>
+      </div>
+      <div id="pickBox">
+        <div class="big">変換する文書を選ぶ</div>
+        <div>元の場所にあるファイル・フォルダーを選びます。<b>原本へのリンクが付きます</b></div>
+        <div class="btns"><button id="btnPick">ファイルを選ぶ...</button><button id="btnPickDir" title="フォルダーを選んで、変換します（Ctrl キー・Shift キーで、複数のフォルダーを、まとめて選べます。下の「フォルダーを変換するとき」の設定に従います）">フォルダーを選ぶ...</button><button id="btnClear">一覧を空にする</button></div>
+      </div>
       <div id="kinds"></div>
     </div>
     <div id="list"></div>
     <fieldset>
       <legend>保存先</legend>
-      <label><input type="radio" name="out" value="same" checked> 元のファイルと同じ場所</label>
+      <label id="outSameLbl"><input type="radio" name="out" value="same" checked> 元のファイルと同じ場所</label>
       <div class="line"><label style="margin:0"><input type="radio" name="out" value="dir"> 指定のフォルダー</label>
         <input type="text" id="outdir" placeholder="フォルダーを選んでください" readonly><button id="btnDir">選ぶ...</button></div>
     </fieldset>
@@ -109,8 +119,8 @@ dialog pre { white-space: pre-wrap; max-height: 50vh; overflow: auto; font-size:
         <select id="exists"><option value="rename">別の名前で保存する</option><option value="overwrite">上書きする</option><option value="skip">飛ばす</option></select></div>
       <label title="Markdown / テキストの箇条書きの記号（* + ・ • ●）を「-」にそろえます。AI チャットの出力を直す手間を省きます（コードブロックの中は触りません）"><input type="checkbox" id="bullets" checked> 箇条書きの記号を - にそろえる</label>
       <label title="メール（.eml）の添付ファイルを、原本のまま「…_attachments」フォルダーへ取り出し、Markdown からリンクします。Markdown には変換しません。実行できる形式（.exe など）は取り出しません"><input type="checkbox" id="attachments" checked> メールの添付ファイルを取り出す</label>
-      <label title="変換した文書の先頭（最初の見出しの下）に、元のファイルへのリンクの行（原本: …）を書きます。Viewer や Editor で、そのままクリックして、元の文書を開けます。書き方は、出力先と同じドライブなら、相対パス（`../原本/請求書.pdf` のように、利用者名などが入りません）です。ドライブが違うと、相対では書けないので、絶対パスで書いて、注意を出します。クラウドの AI チャットなどに渡すときは、切ってください。zip・メールの中の文書には、書きません"><input type="checkbox" id="srcLink" checked> 文書の先頭に、原本へのリンクを書く（相対パス）</label>
-      <label title="変換した Markdown の先頭に、出典（元のファイル名・フルパス・種類・変換の日時、メール・zip の中なら入れ物の名前）を、HTML のコメントで書いています（表示されず、Handy Index が、元の文書へ戻るのに使います）。元のフルパスには、利用者名などが入るので、変換結果を他人に渡すときは、これを入れて、パスを書かないようにできます"><input type="checkbox" id="srcNoPath"> 出典に、元のフルパスを書かない</label>
+      <label class="pickonly" title="変換した文書の先頭（最初の見出しの下）に、元のファイルへのリンクの行（原本: …）を書きます。Viewer や Editor で、そのままクリックして、元の文書を開けます。書き方は、出力先と同じドライブなら、相対パス（`../原本/請求書.pdf` のように、利用者名などが入りません）です。ドライブが違うと、相対では書けないので、絶対パスで書いて、注意を出します。クラウドの AI チャットなどに渡すときは、切ってください。zip・メールの中の文書には、書きません"><input type="checkbox" id="srcLink" checked> 文書の先頭に、原本へのリンクを書く（相対パス）</label>
+      <label class="pickonly" title="変換した Markdown の先頭に、出典（元のファイル名・フルパス・種類・変換の日時、メール・zip の中なら入れ物の名前）を、HTML のコメントで書いています（表示されず、Handy Index が、元の文書へ戻るのに使います）。元のフルパスには、利用者名などが入るので、変換結果を他人に渡すときは、これを入れて、パスを書かないようにできます"><input type="checkbox" id="srcNoPath"> 出典に、元のフルパスを書かない</label>
       <label title="変換で欠けたもの・推測したものの注意を、変換した Markdown に、HTML のコメントで残します（メールは添付の一覧の直下、zip は目次の表の直下、単独の文書は最初の見出しの直後）（画面には表示されず、検索の対象にもなりません。Markdown の元の文字を見れば、あとから確かめられます）。外すと、画面にだけ出ます"><input type="checkbox" id="notesOn" checked> 注意を、Markdown にコメントで残す</label>
       <label title="メールの添付ファイルを、Markdown にも変換します（Word・Excel・PDF などと、zip の中身。原本は、上の設定どおりに取り出します）。変換できないもの（スキャン PDF など）は、原本のまま残し、注意に出します。時間がかかることがあります"><input type="checkbox" id="mailAttachMd"> メールの添付ファイルも Markdown にする（zip の中も）</label>
       <div class="line"><span title="zip の中の zip、メールに添付されたメールを、どこまで開くか。最上位の zip を 1 段目と数えます">入れ子を開く段数</span>
@@ -184,7 +194,11 @@ function setStatus(msg, warn) { const s = $('status'); s.textContent = msg || ''
 for (const ev of ['dragenter', 'dragover']) window.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); });
 for (const ev of ['dragleave', 'drop']) window.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || e.target === document.documentElement || !e.relatedTarget) $('drop').classList.remove('over'); });
 
-async function handleDrop(paths) { $('drop').classList.remove('over'); await addResult(await api.add_paths(paths, $('folderMode').value)); }
+async function handleDrop(paths) {
+  $('drop').classList.remove('over');
+  if (tab !== 'drop') { setStatus('このタブでは、ドロップは受け付けません。ドロップするときは「ドロップ」タブを（原本へのリンクは付きません）、リンクが必要なときは「ファイルを選ぶ」「フォルダーを選ぶ」を使ってください。', true); return; }
+  await addResult(await api.add_paths(paths, $('folderMode').value, 'drop'));
+}
 window.handleDrop = handleDrop;
 
 async function addResult(r) {
@@ -214,8 +228,10 @@ function statusOf(it) {
 function render(p) {
   const list = $('list');
   list.textContent = '';
-  if (!items.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'まだ文書がありません'; list.appendChild(d); }
+  const mine = items.filter(it => (it.via || 'pick') === curVia());
+  if (!mine.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'まだ文書がありません'; list.appendChild(d); }
   items.forEach((it, i) => {
+    if ((it.via || 'pick') !== curVia()) return;
     const r = document.createElement('div');
     r.className = 'row' + (i === sel ? ' sel' : '');
     r.title = it.path;
@@ -232,15 +248,15 @@ function render(p) {
     r.onclick = () => { sel = i; render(p); showDetail(); };
     list.appendChild(r);
   });
-  const todo = items.filter(it => ['wait', 'ng', 'skip'].includes(it.status)).length;
+  const todo = mine.filter(it => ['wait', 'ng', 'skip'].includes(it.status)).length;
   $('btnGo').disabled = p.running || !todo;
-  $('btnGo').textContent = items.some(it => it.status === 'ok') && todo ? '残りを変換する' : '変換する';
+  $('btnGo').textContent = mine.some(it => it.status === 'ok') && todo ? '残りを変換する' : '変換する';
   $('btnStop').hidden = !p.running;
   $('btnClear').disabled = p.running;
   $('btnPick').disabled = p.running; $('btnPickDir').disabled = p.running;
   $('prog').classList.toggle('on', p.running);
   $('progbar').style.width = (p.total ? Math.round(100 * p.done / p.total) : 0) + '%';
-  $('count').textContent = p.total ? (p.running ? p.done + ' / ' + p.total + ' 件' : p.total + ' 件') : '';
+  $('count').textContent = p.total ? (p.running ? p.done + ' / ' + p.total + ' 件' : mine.length + ' 件') : '';
 }
 
 async function showDetail() {
@@ -276,19 +292,21 @@ async function showDetail() {
   }
 }
 
+function curVia() { return tab === 'drop' ? 'drop' : 'pick'; }
 function outOptions() {
-  const mode = document.querySelector('input[name=out]:checked').value;
+  const mode = tab === 'drop' ? 'dir' : document.querySelector('input[name=out]:checked').value;
   return { out_dir: mode === 'dir' ? $('outdir').value : '', exists: $('exists').value, main_only: $('mainOnly').checked, bullets: $('bullets').checked, attachments: $('attachments').checked, mail_html: $('mailHtml').checked, mail_attach_md: $('mailAttachMd').checked, archive_depth: parseInt($('archiveDepth').value, 10) || 2, folder_mode: $('folderMode').value, archive_originals: $('archiveOriginals').checked, notes: $('notesOn').checked, source_path: !$('srcNoPath').checked, source_link: $('srcLink').checked };
 }
 
 async function savePrefs() {
   const o = outOptions();
-  await api.set_prefs({ out_mode: document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html, mail_attach_md: o.mail_attach_md, archive_depth: o.archive_depth, folder_mode: o.folder_mode, archive_originals: o.archive_originals, notes: o.notes, source_path: o.source_path, source_link: o.source_link });
+  if (tab !== 'drop') prefs.out_mode = document.querySelector('input[name=out]:checked').value;
+  await api.set_prefs({ out_mode: tab === 'drop' ? (prefs.out_mode || 'same') : document.querySelector('input[name=out]:checked').value, out_dir: $('outdir').value, exists: o.exists, main_only: o.main_only, bullets: o.bullets, attachments: o.attachments, mail_html: o.mail_html, mail_attach_md: o.mail_attach_md, archive_depth: o.archive_depth, folder_mode: o.folder_mode, archive_originals: o.archive_originals, notes: o.notes, source_path: o.source_path, source_link: o.source_link });
 }
 
 $('btnPick').onclick = async () => addResult(await api.pick_files());
-$('btnPickDir').onclick = async () => { const r = await api.pick_input_folders(); if (r.paths && r.paths.length) await addResult(await api.add_paths(r.paths, $('folderMode').value)); };
-$('btnClear').onclick = async () => { await api.clear_items(); sel = -1; await refresh(); showDetail(); setStatus('一覧を空にしました。'); };
+$('btnPickDir').onclick = async () => { const r = await api.pick_input_folders(); if (r.paths && r.paths.length) await addResult(await api.add_paths(r.paths, $('folderMode').value, 'pick')); };
+$('btnClear').onclick = async () => { await api.clear_items(curVia()); sel = -1; await refresh(); showDetail(); setStatus('一覧を空にしました。'); };
 $('btnDir').onclick = async () => {
   const r = await api.pick_folder();
   if (r.path) { $('outdir').value = r.path; document.querySelector('input[name=out][value=dir]').checked = true; savePrefs(); }
@@ -297,9 +315,9 @@ for (const el of document.querySelectorAll('input[name=out], #exists, #mainOnly,
 
 $('btnGo').onclick = async () => {
   const o = outOptions();
-  if (document.querySelector('input[name=out]:checked').value === 'dir' && !o.out_dir) { setStatus('保存先のフォルダーを選んでください。', true); return; }
+  if ((tab === 'drop' || document.querySelector('input[name=out]:checked').value === 'dir') && !o.out_dir) { setStatus('保存先のフォルダーを選んでください。', true); return; }
   await savePrefs();           // 変換を始めた時点の設定を、次回も使えるよう覚える
-  const r = await api.start(o);
+  const r = await api.start(o, curVia());
   if (r.error) { setStatus(r.error, true); return; }
   setStatus(r.started + ' 件の変換を始めました。');
   startPolling();
@@ -366,18 +384,30 @@ window.addEventListener('pywebviewready', async () => {
   $('srcLink').checked = prefs.source_link !== false;
   $('pasteAuto').checked = prefs.paste_autocopy === true;
   $('pasteBullets').checked = prefs.paste_bullets !== false;
-  await refresh();
-  setStatus('文書をドロップしてください。');
+  showTab('files');
+  setStatus('「ファイルを選ぶ」「フォルダーを選ぶ」で、変換する文書を選んでください（ドロップは「ドロップ」タブ）。');
 });
 
 // ---- 画面の切り替え（ファイルから変換 / クリップボードから変換）----
 let tab = 'files';
 function showTab(name) {
   tab = name;
-  $('main').hidden = name !== 'files';
+  const files = name === 'files', drop = name === 'drop';
+  $('main').hidden = !(files || drop);
   $('mainPaste').hidden = name !== 'paste';
   for (const b of document.querySelectorAll('.tab')) b.classList.toggle('sel', b.dataset.tab === name);
-  if (name === 'paste') $('pasteIn').focus();
+  if (name === 'paste') { $('pasteIn').focus(); return; }
+  // 「ファイル・フォルダー」: 選ぶボタン・原本へのリンク・保存先「元と同じ場所」。「ドロップ」: ドロップの枠だけ。リンクなし・保存先は指定のフォルダーだけ
+  $('dropBox').hidden = !drop; $('pickBox').hidden = !files; $('drop').classList.toggle('pickmode', files);
+  $('outSameLbl').hidden = drop;
+  for (const el of document.querySelectorAll('.pickonly')) el.hidden = drop;
+  const radio = (drop ? 'dir' : (prefs.out_mode === 'dir' ? 'dir' : 'same'));
+  document.querySelector('input[name=out][value=' + radio + ']').checked = true;
+  sel = -1; showDetail();
+  $('welcome').innerHTML = files
+    ? '<h2>使い方（ファイル・フォルダー）</h2><ol><li>左の「ファイルを選ぶ...」「フォルダーを選ぶ...」で、変換する文書を選びます。</li><li>保存先を選び、「変換する」を押します。</li><li>変換した文書を左の一覧から選ぶと、ここに結果と<b>注意</b>が出ます。</li></ol><p>元の場所が分かるので、変換した文書の先頭に、<b>原本へのリンク</b>が付きます（出力先と同じドライブなら、相対パスです）。</p>'
+    : '<h2>使い方（ドロップ）</h2><ol><li>左の枠に、文書（Outlook のメールなど）をドロップします。</li><li>保存先のフォルダーを選び、「変換する」を押します。</li><li>変換した文書を左の一覧から選ぶと、ここに結果と<b>注意</b>が出ます。</li></ol><p>ドロップしたものには、<b>原本へのリンクは付きません</b>（出典の元のパスも書きません）。リンクが必要なときは、いったんファイルとして保存して、「ファイル・フォルダー」タブで選んでください。</p>';
+  refresh();
 }
 for (const b of document.querySelectorAll('.tab')) b.onclick = () => showTab(b.dataset.tab);
 

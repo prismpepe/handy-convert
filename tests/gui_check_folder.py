@@ -52,7 +52,7 @@ def run():
         out = os.path.join(work, 'out')
         js("document.getElementById('outdir').value = %s; document.querySelector('input[name=out][value=dir]').checked = true; null" % _json.dumps(out))
         check('「フォルダーのとき」の設定が、既定で「目次をつけて」', js("document.getElementById('folderMode').value"), 'index')
-        js("handleDrop(%s); null" % _json.dumps([root])); time.sleep(1)
+        js("(async () => { await api.add_paths(%s, null, 'pick'); await refresh(); })(); null" % _json.dumps([root])); time.sleep(1)
         check('フォルダーは、1 つの項目になる（種類: フォルダー）', js("Array.from(document.querySelectorAll('#list .row')).map(r => r.querySelector('.nm').textContent)"), ['入出金'])
         js("document.getElementById('btnGo').click(); null")
         check('変換が終わる', wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60), True)
@@ -73,7 +73,7 @@ def run():
         check('出力は、選んだフォルダーごと（親の目次は、ない）', (os.path.isfile(os.path.join(out, '請求書.md')), os.path.isfile(os.path.join(out, '明細書.md')), os.path.isfile(os.path.join(out, '入出金 (2).md'))), (True, True, False))
         # 設定を「1 つずつ」にすると、フォルダーの中のファイルが、個別の項目になる
         js("(async () => { await api.clear_items(); document.getElementById('folderMode').value = 'each'; document.getElementById('folderMode').dispatchEvent(new Event('change')); })(); null"); time.sleep(.8)
-        js("handleDrop(%s); null" % _json.dumps([root])); time.sleep(1)
+        js("(async () => { await api.add_paths(%s, 'each', 'pick'); await refresh(); })(); null" % _json.dumps([root])); time.sleep(1)
         check('「1 つずつ」では、中のファイルが、個別の項目になる', js("document.querySelectorAll('#list .row').length"), 4)
         check('設定が、覚えられる', api.get_prefs().get('folder_mode'), 'each')
         print('RESULT', sum(results), '/', len(results), flush=True)
