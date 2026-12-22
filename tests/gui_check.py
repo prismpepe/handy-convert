@@ -18,6 +18,8 @@ os.environ['APPDATA'] = tempfile.mkdtemp(prefix='hc_appdata_')
 import webview
 import handy_convert as app
 import handy_core.nodialog  # noqa: F401  OS のダイアログを出さない
+_REAL_IS_TEMP = app.is_temp_path
+app.is_temp_path = lambda p: False                 # 試験の材料は一時フォルダーにあるので、ふつうのファイルとして扱う（一時ファイルの扱いは、下で別に確かめる）
 from test_convert import make_pdf, make_table_pdf, grid
 import conftest
 
@@ -179,6 +181,14 @@ def run():
     check('出典: 変換した Markdown の先頭に、出典（元の名前・フルパス・種類）のコメントがある',
           (head.startswith('<!-- Handy Convert 出典'), 'source: a.html' in head, 'path: ' in head, 'type: HTML' in head), (True, True, True, True))
     check('出典: 「元のフルパスを書かない」は、既定ではオフ', js("document.getElementById('srcNoPath').checked"), False)
+    # 一時フォルダーのファイル（Outlook などからの直接ドロップ）: 原本リンクと出典の元のパスを書かず、画面に知らせる
+    app.is_temp_path = _REAL_IS_TEMP
+    rerun('overwrite', main_only=True)
+    head2 = open(os.path.join(out, 'a.md'), encoding='utf-8').read()[:400]
+    notes = '|'.join('|'.join(i.get('warnings') or []) for i in api.poll()['items'])
+    check('一時フォルダーのファイル: 出典に元のパスを書かず、原本リンクも付けない', ('source: a.html' in head2, 'path: ' in head2, '原本:' in head2), (True, False, False))
+    check('一時フォルダーのファイル: 注意に、理由が出る', 'いったんファイルとして保存' in notes, True)
+    app.is_temp_path = lambda p: False
 
     # ---- 元が .md: 元と同じ場所に「上書きする」でも、元は壊さず「名前.md.md」に書く ----
     same = os.path.join(work, 'same'); os.makedirs(same, exist_ok=True)

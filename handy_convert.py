@@ -299,10 +299,11 @@ class Api:
             self._set(i, status="skip", message="同名の .md がすでにあるので、飛ばしました")
             return
         stem = convert_cli.free_stem(out_dir, base) if opt["exists"] == "rename" else base
+        temp = is_temp_path(src)
         try:
             r = convert(src, stem=stem, main_only=opt["main_only"], bullets=opt["bullets"], attachments=opt["attachments"], mail_html=opt["mail_html"],
                         mail_attach_md=opt["mail_attach_md"], archive_depth=opt["archive_depth"], archive_originals=opt["archive_originals"], notes=opt["notes"],
-                        source_info=True, source_path=opt["source_path"], source_link=opt["source_link"], out_dir=out_dir)
+                        source_info=True, source_path=opt["source_path"] and not temp, source_link=opt["source_link"], out_dir=out_dir)
             out = convert_cli.write_result(r, src, out_dir, force=True, stem=stem)
         except NeedsOcr as e:
             self._set(i, status="ng", message=str(e), ocr=True)
@@ -316,7 +317,12 @@ class Api:
         with self._lock:
             self._md[i] = r.markdown
         files = sum(1 for k in r.images if "_attachments/" in k or "_files/" in k)      # メールの添付・zip の中身。画像とは数えない
-        self._set(i, status="ok", out=out, warnings=list(r.warnings), images=len(r.images) - files, files=files, chars=len(r.markdown))
+        ws = list(r.warnings)
+        if temp:
+            ws.append(TEMP_NOTICE)
+            if is_temp_path(out_dir):
+                ws.append("保存先も、一時フォルダーです。このファイルは、いずれ消えます。保存先を「指定のフォルダー」にして、もう一度、変換してください。")
+        self._set(i, status="ok", out=out, warnings=ws, images=len(r.images) - files, files=files, chars=len(r.markdown))
 
     def poll(self):
         with self._lock:
@@ -394,6 +400,26 @@ class Api:
 def build_html():
     with open(resource_path("ui.html"), encoding="utf-8") as f:
         return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME)
+
+
+def is_temp_path(path):
+    """一時フォルダーの中のファイルか。Outlook などから直接ドロップすると、実ファイルは一時フォルダーへ作られ、いずれ消える
+    （原本の場所として、記録しても、役に立たない）。"""
+    import tempfile
+    try:
+        p = os.path.normcase(os.path.abspath(path))
+        for t in {tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", "")}:
+            if t:
+                t = os.path.normcase(os.path.abspath(t)).rstrip("\\/") + os.sep
+                if p.startswith(t):
+                    return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+TEMP_NOTICE = ("一時フォルダーのファイル（Outlook などから、直接ドロップしたもの）なので、原本へのリンクと、出典の元のパスは、書いていません。"
+               "リンクが必要なときは、いったんファイルとして保存してから、変換してください。")
 
 
 def dropped_paths_robust(event):

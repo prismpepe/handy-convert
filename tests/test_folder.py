@@ -257,3 +257,13 @@ def test_出典は_空白が2つ続く名前も_元のまま書き_読み戻せ�
     o = origin.parse(doc)
     assert o["source"] == "Re  次期 役員--案内.txt" and o["path"] == str(root / "Re  次期 役員--案内.txt")
     assert os.path.exists(o["path"]) and doc.count("-->") == 1
+
+
+def test_一時フォルダーのファイルは_原本リンクも出典の元のパスも書かない(tmp_path):
+    import handy_convert
+    f = tmp_path / "メール.txt"
+    f.write_text("本文", encoding="utf-8")
+    assert handy_convert.is_temp_path(str(f))                                    # pytest の tmp_path は、一時フォルダーの中
+    assert not handy_convert.is_temp_path(r"F:\資料\メール.txt")
+    r = convert(str(f), source_info=True, source_path=False, out_dir=str(tmp_path))
+    assert "原本:" not in r.markdown and "path:" not in r.markdown.split("-->")[0]
