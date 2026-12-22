@@ -185,6 +185,7 @@ def run():
     n_pick = js("document.querySelectorAll('#list .row').length")
     js("document.getElementById('tabDrop').click(); null"); time.sleep(.4)
     check('「ドロップ」タブ: 保存先は指定のフォルダーだけで、リンクの設定は隠れる', (js("document.getElementById('outSameLbl').hidden"), js("Array.from(document.querySelectorAll('.pickonly')).every(e => e.hidden)")), (True, True))
+    check('「ドロップ」タブにも、「一覧を空にする」ボタンが見える', js("document.getElementById('btnClear').offsetParent !== null"), True)
     js("document.getElementById('btnClear').click(); null"); time.sleep(.3)
     js("(async () => { await api.add_paths(%s, 'each', 'drop'); await refresh(); })(); null" % _json.dumps([os.path.join(src, 'a.html')])); time.sleep(.6)
     js("document.getElementById('btnGo').click(); null"); wait("document.getElementById('status').textContent.includes('変換が終わりました')", 60); time.sleep(.5)
