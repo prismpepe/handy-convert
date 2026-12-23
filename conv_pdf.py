@@ -733,9 +733,17 @@ def convert(path, kind, sink, result, **options):
     pages = [_guess_tables(_apply_tables(ls, sg, result), result) for ls, sg in zip(pages, segs)]
     _drop_repeated(pages, heights, result)
     body, levels = _heading_levels(pages)
+    first = None          # 文書全体では見出しを作れないときの、1 ページ目だけの見出しの大きさ
     if levels is None:
         levels = {}
-        result.warnings.append("文字の大きさが一定でない PDF（OCR で文字を埋め込んだものに多い）なので、見出しは作りませんでした。")
+        # 表題は、たいてい 1 ページ目にある。資料を束ねた PDF は、後ろのページで大きさの種類が増えるだけなので、
+        # 1 ページ目だけで判定し直す（1 ページ目も大きさがばらつくもの＝OCR などは、作らない）
+        first_body, first = _heading_levels(pages[:1])
+        if first:
+            body = first_body
+            result.warnings.append("文字の大きさが一定でない PDF なので、見出しは 1 ページ目だけに作りました。")
+        else:
+            result.warnings.append("文字の大きさが一定でない PDF（OCR で文字を埋め込んだものに多い）なので、見出しは作りませんでした。")
     leading = _leading(pages)
 
     table_like = []
@@ -758,7 +766,7 @@ def convert(path, kind, sink, result, **options):
 
     parts = []
     for i, ls in enumerate(pages):
-        body_md = _page_md(ls, body, levels, leading)
+        body_md = _page_md(ls, body, first if (first and i == 0) else levels, leading)
         parts.append("<!-- ページ %d -->\n\n%s" % (i + 1, body_md) if body_md else "<!-- ページ %d（文字なし） -->" % (i + 1))
     result.markdown = "\n\n".join(parts)
     result.warnings.append("PDF の見出し・段落・箇条書きは、文字の大きさと位置からの推測です。段をまたぐ段落は、ページの切れ目で分かれます。")
