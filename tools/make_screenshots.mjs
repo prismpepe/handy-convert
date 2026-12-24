@@ -2,14 +2,15 @@
 //   node tools/make_screenshots.mjs        → docs/images/HandyConvert-*.png
 // WebView2 の遠隔デバッグ（CDP）で操作する。利用者自身の設定（%APPDATA%）には触れない。終わったら、子プロセスごと止める。
 import { spawn, execSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = 'F:/@develop_by_AI/Claude/HandyConvert';
 const PORT = 9374;
 const tmp = mkdtempSync(join(tmpdir(), 'hcshot_'));
-const samples = join(tmp, '見本'); const outDir = 'F:/Handy Convert 変換結果';   // 画面に写るので、利用者名の入るパスにしない
+const samples = 'F:/Handy Convert 見本'; const outDir = 'F:/Handy Convert 変換結果';   // 画面に写るので、利用者名の入るパスにしない
+if (existsSync(samples) || existsSync(outDir)) throw new Error('見本か出力のフォルダーが、すでにあります');
 execSync(`"${root}/.venv/Scripts/python.exe" "${root}/tools/make_samples.py" "${samples}"`, { stdio: 'inherit' });
 const out = join(root, 'docs', 'images'); mkdirSync(out, { recursive: true });
 const env = { ...process.env, APPDATA: tmp, PYTHONIOENCODING: 'utf-8', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
@@ -31,10 +32,10 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 1, mobile: false });
   if (!await until(`!!(window.pywebview && window.pywebview.api && document.getElementById('list'))`)) throw new Error('画面が起動しません');
   await sleep(500);
-  const pick = async name => { await ev(`Array.from(document.querySelectorAll('#list .row')).find(r => r.querySelector('.nm').textContent === ${JSON.stringify(name)}).click()`); await sleep(700); await ev(`(document.querySelector('#list .row.sel') || document.body).scrollIntoView({ block: 'nearest' })`); await sleep(250); };
+  const pick = async name => { if (!await ev(`!!Array.from(document.querySelectorAll('#list .row')).find(r => r.querySelector('.nm').textContent === ${JSON.stringify(name)})`)) throw new Error('一覧にありません: ' + name); await ev(`Array.from(document.querySelectorAll('#list .row')).find(r => r.querySelector('.nm').textContent === ${JSON.stringify(name)}).click()`); await sleep(700); await ev(`(document.querySelector('#list .row.sel') || document.body).scrollIntoView({ block: 'nearest' })`); await sleep(250); };
   // ---- ファイルから変換 ----
   await shot('start');
-  await ev(`(async () => { await api.add_paths(${JSON.stringify([samples])}); await refresh(); document.getElementById('outdir').value = ${JSON.stringify(outDir)}; document.querySelector('input[name=out][value=dir]').checked = true; })()`);
+  await ev(`(async () => { await api.add_paths(${JSON.stringify(readdirSync(samples).map(n => join(samples, n)).filter(p => statSync(p).isFile()))}); await refresh(); document.getElementById('outdir').value = ${JSON.stringify(outDir)}; document.querySelector('input[name=out][value=dir]').checked = true; })()`);
   await sleep(300);
   await ev(`document.getElementById('btnGo').click()`);
   if (!await until(`document.getElementById('status').textContent.includes('変換が終わりました')`, 120)) throw new Error('変換が終わりません');
@@ -58,4 +59,4 @@ try {
   await until(`document.getElementById('pasteOut').value.length > 0`, 15); await sleep(600);
   await ev(`document.activeElement && document.activeElement.blur()`); await sleep(200);
   await shot('clipboard-result');
-} finally { stop(); if (outDir.startsWith('F:/Handy Convert') && existsSync(outDir)) rmSync(outDir, { recursive: true, force: true }); }
+} finally { stop(); if (outDir.startsWith('F:/Handy Convert') && existsSync(outDir)) rmSync(outDir, { recursive: true, force: true }); await sleep(500); rmSync(samples, { recursive: true, force: true }); }
